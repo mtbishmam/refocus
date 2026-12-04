@@ -169,11 +169,20 @@ public final class RefocusStore: @unchecked Sendable {
               let settings = try? decoder.decode(BrowserLimitSettings.self, from: data) else {
             return .default
         }
-        return BrowserLimitSettings(
+        var normalized = BrowserLimitSettings(
             enabled: settings.enabled,
             minutesPerRollingHour: settings.minutesPerRollingHour,
             trackedDomains: settings.trackedDomains
         )
+        if try scalar("SELECT value FROM meta WHERE key = 'browser_limit_path_rules_migrated_v1'") != "1" {
+            if normalized.trackedRule(for: "https://www.youtube.com/shorts") == nil {
+                normalized.trackedDomains = BrowserLimitSettings.normalizedDomains(
+                    normalized.trackedDomains + ["youtube.com/shorts"]
+                )
+            }
+            try saveBrowserLimitSettings(normalized)
+        }
+        return normalized
     }
 
     public func saveBrowserLimitSettings(_ settings: BrowserLimitSettings) throws {
@@ -186,6 +195,9 @@ public final class RefocusStore: @unchecked Sendable {
         try execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES('browser_limit_settings_v1', ?)",
             [.text(encoded)]
+        )
+        try execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('browser_limit_path_rules_migrated_v1', '1')"
         )
     }
 

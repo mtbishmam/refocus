@@ -2997,8 +2997,11 @@ struct SettingsView: View {
                     value: $model.browserLimitSettings.minutesPerRollingHour,
                     in: 1...60
                 )
-                TextField("Tracked domains", text: $model.browserLimitDomainsDraft)
+                TextField("Tracked sites or paths", text: $model.browserLimitDomainsDraft)
                     .textFieldStyle(.roundedBorder)
+                Text("Use a domain to track the whole site, or add a path such as youtube.com/shorts to track only that section. Separate multiple rules with commas.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 HStack {
                     Button("Save Website Limits") { model.saveBrowserLimitSettings() }
                     Button("Open Automation Settings") { model.openBrowserAutomationSettings() }

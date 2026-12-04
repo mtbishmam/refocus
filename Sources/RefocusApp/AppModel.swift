@@ -228,7 +228,7 @@ final class AppModel: ObservableObject {
             browserLimitDomainsDraft.split(separator: ",").map(String.init)
         )
         guard !domains.isEmpty else {
-            browserLimitStatus = "Add at least one valid domain, such as facebook.com or instagram.com."
+            browserLimitStatus = "Add at least one valid site or path, such as instagram.com or youtube.com/shorts."
             return
         }
         guard let worker else {

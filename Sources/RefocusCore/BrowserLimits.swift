@@ -8,7 +8,7 @@ public struct BrowserLimitSettings: Codable, Equatable, Sendable {
     public init(
         enabled: Bool = false,
         minutesPerRollingHour: Int = 5,
-        trackedDomains: [String] = ["facebook.com", "instagram.com"]
+        trackedDomains: [String] = ["facebook.com", "instagram.com", "youtube.com/shorts"]
     ) {
         self.enabled = enabled
         self.minutesPerRollingHour = min(60, max(1, minutesPerRollingHour))
@@ -22,29 +22,56 @@ public struct BrowserLimitSettings: Codable, Equatable, Sendable {
     public static func normalizedDomains(_ domains: [String]) -> [String] {
         var seen: Set<String> = []
         return domains.compactMap { raw in
-            var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !candidate.isEmpty else { return nil }
-            if let components = URLComponents(string: candidate),
-               let host = components.host, !host.isEmpty {
-                candidate = host
-            } else {
-                candidate = candidate.split(separator: "/", omittingEmptySubsequences: true).first.map(String.init) ?? candidate
+            let input = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !input.isEmpty else { return nil }
+            let urlText = input.contains("://") ? input : "https://\(input)"
+            guard let components = URLComponents(string: urlText),
+                  var host = components.host?.lowercased(), !host.isEmpty else { return nil }
+            host = host.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if host.hasPrefix("www.") { host.removeFirst(4) }
+            guard host.contains("."),
+                  host.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil else { return nil }
+
+            var path = components.percentEncodedPath.lowercased()
+            while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+            guard !path.contains(where: \.isWhitespace),
+                  path.range(of: #"^/[a-z0-9._~!$&'()*+,;=:@%/-]*$"#, options: .regularExpression) != nil || path.isEmpty || path == "/" else {
+                return nil
             }
-            candidate = candidate.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            if candidate.hasPrefix("www.") { candidate.removeFirst(4) }
-            guard candidate.contains("."),
-                  !candidate.contains(where: { $0.isWhitespace }),
-                  candidate.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil,
-                  !seen.contains(candidate) else { return nil }
-            seen.insert(candidate)
-            return candidate
+            if path == "/" { path = "" }
+            let rule = host + path
+            guard !seen.contains(rule) else { return nil }
+            seen.insert(rule)
+            return rule
         }
     }
 
     public func trackedDomain(for host: String) -> String? {
         let cleanHost = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return trackedDomains.first { domain in
-            cleanHost == domain || cleanHost.hasSuffix("." + domain)
+        return trackedDomains.first { rule in
+            let ruleHost = String(rule.prefix { $0 != "/" })
+            let hasNoPath = ruleHost.count == rule.count
+            return hasNoPath && (cleanHost == ruleHost || cleanHost.hasSuffix("." + ruleHost))
+        }
+    }
+
+    public func trackedRule(for rawURL: String) -> String? {
+        guard let components = URLComponents(string: rawURL),
+              var host = components.host?.lowercased(), !host.isEmpty else { return nil }
+        host = host.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        var path = components.percentEncodedPath.lowercased()
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        if path == "/" { path = "" }
+
+        return trackedDomains.first { rule in
+            let slash = rule.firstIndex(of: "/")
+            let ruleHost = slash.map { String(rule[..<$0]) } ?? rule
+            let rulePath = slash.map { String(rule[$0...]) } ?? ""
+            let hostMatches = host == ruleHost || host.hasSuffix("." + ruleHost)
+            guard hostMatches else { return false }
+            guard !rulePath.isEmpty else { return true }
+            return path == rulePath || path.hasPrefix(rulePath + "/")
         }
     }
 }

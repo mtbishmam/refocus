@@ -194,8 +194,10 @@ The day is independently planned and snapshotted in four super-blocks:
 ## Browser time limits
 
 - Website limits are opt-in and default off. The Settings control defaults to
-  five minutes per rolling 60 minutes for Facebook and Instagram combined;
-  domains and the allowed minutes are editable.
+  five minutes per rolling 60 minutes for Facebook and Instagram combined,
+  plus YouTube Shorts; tracked host/path rules and the allowed minutes are
+  editable. A host-only rule tracks the whole site, while a path rule such as
+  `youtube.com/shorts` tracks that path and its descendants only.
 - Track only the frontmost tab while Google Chrome, Brave, or Safari is the
   active app. The rolling budget is shared across those browsers and their
   profiles. Background tabs and unlisted sites do not count.

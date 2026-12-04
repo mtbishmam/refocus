@@ -51,12 +51,32 @@ func check(_ name: String, _ body: () throws -> Void) rethrows {
 }
 
 do {
-    try check("Browser site limits match subdomains but not lookalike hosts") {
-        let settings = BrowserLimitSettings(trackedDomains: ["https://www.facebook.com/path", " instagram.com ", "facebook.com", "bad domain"])
-        try expect(settings.trackedDomains == ["facebook.com", "instagram.com"], "Tracked domains were not safely normalized")
+    try check("Browser site limits match subdomains and path-scoped URLs safely") {
+        let settings = BrowserLimitSettings(trackedDomains: [
+            "https://www.facebook.com/path/", " instagram.com ", "facebook.com", "bad domain",
+            "https://www.youtube.com/shorts/"
+        ])
+        try expect(
+            settings.trackedDomains == ["facebook.com/path", "instagram.com", "facebook.com", "youtube.com/shorts"],
+            "Tracked host/path rules were not safely normalized"
+        )
         try expect(settings.trackedDomain(for: "m.facebook.com") == "facebook.com", "Facebook subdomain did not match")
         try expect(settings.trackedDomain(for: "instagram.com") == "instagram.com", "Instagram root domain did not match")
         try expect(settings.trackedDomain(for: "notfacebook.com") == nil, "Lookalike domain was incorrectly matched")
+        try expect(
+            settings.trackedRule(for: "https://m.youtube.com/shorts/abc123") == "youtube.com/shorts",
+            "YouTube Shorts URL or subdomain did not match its path rule"
+        )
+        try expect(
+            settings.trackedRule(for: "https://youtube.com/shorts") == "youtube.com/shorts",
+            "Exact YouTube Shorts path did not match"
+        )
+        try expect(settings.trackedRule(for: "https://youtube.com/shortseller") == nil, "A similar but different path was incorrectly matched")
+        try expect(settings.trackedRule(for: "https://youtube.com/watch?v=abc123") == nil, "A non-Shorts YouTube URL was incorrectly matched")
+        try expect(
+            settings.trackedRule(for: "https://www.facebook.com/path/article") == "facebook.com/path",
+            "Path-scoped domain rule did not match a descendant path"
+        )
     }
     try check("Rolling browser usage combines sessions and excludes time older than one hour") {
         let now = try date("2026-08-04 12:00:00")
@@ -1955,7 +1975,7 @@ do {
         let store = try RefocusStore(databaseURL: databaseURL, calendar: calendar)
         let settings = BrowserLimitSettings(
             enabled: true, minutesPerRollingHour: 5,
-            trackedDomains: ["facebook.com", "instagram.com"]
+            trackedDomains: ["facebook.com", "instagram.com", "youtube.com/shorts"]
         )
         try store.saveBrowserLimitSettings(settings)
         let savedSettings = try store.browserLimitSettings()

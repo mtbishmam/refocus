@@ -181,7 +181,7 @@ actor BrowserLimitMonitor {
             return
         }
 
-        guard let tab, let domain = settings.trackedDomain(for: tab.host) else {
+        guard let tab, let domain = settings.trackedRule(for: tab.url) else {
             await endSession(at: now)
             let usage = await usage(at: now, activeID: nil)
             await publish(used: usage, domain: nil, message: "\(usage.formattedDuration) of \(settings.minutesPerRollingHour):00 used this rolling hour across Chrome, Brave, and Safari.")

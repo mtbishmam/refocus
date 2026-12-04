@@ -141,13 +141,15 @@ are installed through one event handler that subscribes to both event types.
 Website limits are opt-in and use browser-specific Apple Events for the
 installed Google Chrome, Brave, and Safari apps. Only the frontmost tab counts;
 the default five-minute allowance is a shared rolling 60-minute budget across
-those browsers and all their profiles. Background tabs and unlisted domains do
-not count. ReFocus stores only site host and time intervals during normal
-tracking; it saves a full URL/title locally just before closing the still-active
-matching tab, and keeps the latest 100 such links for reopening. This data is
-not written to the cloud-sync outbox. macOS Automation permission is requested
-per browser only after the user enables the feature. Settings shows a live
-remaining-budget countdown that advances only while a tracked site is active.
+those browsers and all their profiles. Rules may match a whole host or a URL
+path (for example, `youtube.com/shorts` matches Shorts pages and descendants,
+not ordinary YouTube pages). Background tabs and unlisted URLs do not count.
+ReFocus stores only site host and time intervals during normal tracking; it
+saves a full URL/title locally just before closing the still-active matching
+tab, and keeps the latest 100 such links for reopening. This data is not written
+to the cloud-sync outbox. macOS Automation permission is requested per browser
+only after the user enables the feature. Settings shows a live remaining-budget
+countdown that advances only while a tracked URL is active.
 
 When cloud pairing is configured, a Mac requests a 90-second export lease and
 renews through normal background activity. A failed or denied lease suppresses
