@@ -51,6 +51,24 @@ func check(_ name: String, _ body: () throws -> Void) rethrows {
 }
 
 do {
+    try check("Screen break answers use the displayed break's deadline") {
+        let clock = WallClock()
+        let cycle = clock.snapshot(at: try date("2026-08-05 10:55:00"))
+        var onTime = ScreenBreakGate(cycleStart: cycle.cycleStart, scheduledEnd: cycle.phaseEnd)
+        try expect(!onTime.answer(" \n ", at: cycle.phaseStart), "A blank answer opened the panels")
+        try expect(onTime.dismissAt == nil, "An unanswered break has a dismissal deadline")
+        try expect(onTime.answer("Finish the draft", at: cycle.phaseStart), "A valid answer was rejected")
+        try expect(onTime.dismissAt == cycle.phaseEnd, "An on-time answer changed the scheduled end")
+
+        var overdue = ScreenBreakGate(cycleStart: cycle.cycleStart, scheduledEnd: cycle.phaseEnd)
+        let nextCycle = clock.snapshot(at: try date("2026-08-05 11:25:00"))
+        try expect(overdue.answer("Finish the draft", at: nextCycle.phaseStart), "An overdue answer was rejected")
+        try expect(overdue.dismissAt == nextCycle.phaseStart.addingTimeInterval(30), "The next break extended the old overlay")
+        try expect(!overdue.answer("Try again", at: nextCycle.phaseStart.addingTimeInterval(10)), "A duplicate answer extended the handoff")
+        let fresh = ScreenBreakGate(cycleStart: nextCycle.cycleStart, scheduledEnd: nextCycle.phaseEnd)
+        try expect(fresh.dismissAt == nil, "A fresh break inherited an earlier answer")
+    }
+
     try check("Browser site limits match subdomains and path-scoped URLs safely") {
         let settings = BrowserLimitSettings(trackedDomains: [
             "https://www.facebook.com/path/", " instagram.com ", "facebook.com", "bad domain",

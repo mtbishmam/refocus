@@ -40,6 +40,7 @@ final class AppModel: ObservableObject {
     @Published var activeSegment = PlanValidator().segment(at: Date())
     @Published var isArmed = false
     @Published var isBreakVisible = false
+    @Published private(set) var screenBreakGate: ScreenBreakGate?
     @Published var noPlanBlockEnabled: Bool = UserDefaults.standard.object(forKey: "refocus.noPlanBlock.enabled") as? Bool ?? true {
         didSet {
             guard oldValue != noPlanBlockEnabled else { return }
@@ -157,7 +158,7 @@ final class AppModel: ObservableObject {
     private var rescheduleTaskQueue: Task<Void, Never>?
     private var dailyFieldSaveTasks: [String: Task<Void, Never>] = [:]
     private var reminderSaveTasks: [String: Task<Void, Never>] = [:]
-    private var activeBreakID: String?
+    private var lastScreenBreakCycleStart: Date?
     private var overlayPauseUntil: Date?
     private var unplannedWorkQuotaKey = ""
     private var attemptedFinalCaptureDay: Date?
@@ -1163,14 +1164,45 @@ final class AppModel: ObservableObject {
 
     var screenBreakSkipsRemaining: Int { max(0, 3 - screenBreakSkipsUsed) }
 
+    func submitScreenBreakIntention(_ answer: String) {
+        let date = Date()
+        guard overlayController.mode == .screenBreak,
+              var gate = screenBreakGate, gate.answer(answer, at: date) else { return }
+        // An overdue answer entered during a new break covers that window too.
+        // Otherwise the next tick would immediately ask the same question again.
+        let clockAtAnswer = clock.snapshot(at: date)
+        if clockAtAnswer.phase == .screenBreak {
+            lastScreenBreakCycleStart = clockAtAnswer.cycleStart
+        }
+        screenBreakGate = gate
+        tick(at: date)
+    }
+
+    func finishOverdueScreenBreak() {
+        let date = Date()
+        guard let gate = screenBreakGate, gate.dismissAt != nil, date >= gate.scheduledEnd else { return }
+        closeScreenBreak()
+        tick(at: date)
+    }
+
+    private func closeScreenBreak() {
+        finalizeCurrentCheckIn()
+        screenBreakGate = nil
+        if overlayController.mode == .screenBreak {
+            overlayController.hide()
+            isBreakVisible = false
+        }
+    }
+
     func skipCurrentScreenBreak() {
-        guard snapshot.phase == .screenBreak,
-              screenBreakSkipsUsed < 3,
+        let skippedAt = Date()
+        guard let gate = screenBreakGate, gate.dismissAt != nil,
+              skippedAt < gate.scheduledEnd, screenBreakSkipsUsed < 3,
               let worker else { return }
-        let breakID = activeBreakID ?? sessionID(for: snapshot.cycleStart)
-        let skippedAt = now
+        let breakID = sessionID(for: gate.cycleStart)
         let quotaKey = Self.unplannedWorkQuotaKey(at: skippedAt)
-        overlayPauseUntil = snapshot.phaseEnd
+        let pauseEnd = gate.scheduledEnd
+        overlayPauseUntil = pauseEnd
         if var checkIn = currentCheckIn {
             checkIn.outcome = .interrupted
             checkIn.emergencyReason = "Screen break skipped"
@@ -1185,7 +1217,7 @@ final class AppModel: ObservableObject {
                 guard let self, self.unplannedWorkQuotaKey == quotaKey else { return }
                 self.screenBreakSkipsUsed = count
             } catch {
-                self?.overlayPauseUntil = nil
+                if self?.overlayPauseUntil == pauseEnd { self?.overlayPauseUntil = nil }
                 self?.errorMessage = "Could not skip this screen break: \(error.localizedDescription)"
                 self?.tick()
             }
@@ -2523,7 +2555,6 @@ final class AppModel: ObservableObject {
             userRequestedEditing = false
             overlayPauseUntil = nil
             attemptedFinalCaptureDay = nil
-            activeBreakID = nil
             screenBreakSkipsUsed = 0
             unplannedWorkBlocksUsed = 0
             aiDailyUsage = .zero
@@ -2574,11 +2605,20 @@ final class AppModel: ObservableObject {
             overlayPauseUntil = nil
         }
 
+        if let gate = screenBreakGate {
+            if let dismissAt = gate.dismissAt, date >= dismissAt {
+                closeScreenBreak()
+            } else {
+                if overlayController.mode != .screenBreak { overlayController.showBreak(model: self) }
+                if !isBreakVisible { isBreakVisible = true }
+                return
+            }
+        }
+
         // Only the four allowed live routine Rest windows are full-block screen
         // guards. The overlay offers a temporary 1-, 5-, or 10-minute
         // release, then restores itself until Rest ends.
         if activeRestTask != nil {
-            activeBreakID = nil
             if overlayController.mode != .rest { overlayController.showRest(model: self) }
             if !isBreakVisible { isBreakVisible = true }
             return
@@ -2588,27 +2628,19 @@ final class AppModel: ObservableObject {
         }
 
         // Periodic five-minute screen breaks remain active around the clock.
-        if snapshot.phase == .screenBreak {
-            let breakID = sessionID(for: snapshot.cycleStart)
-            if activeBreakID != breakID || overlayController.mode != .screenBreak {
-                activeBreakID = breakID
-                beginCheckIn(id: breakID)
-                refreshDueReminders(cycleStart: snapshot.cycleStart, repeatPrompt: true)
-                if let currentTaskID = currentTask?.id {
-                    collapsedTaskIDs.remove(currentTaskID)
-                }
-                if !isBreakVisible { isBreakVisible = true }
-                overlayController.showBreak(model: self)
+        if snapshot.phase == .screenBreak, lastScreenBreakCycleStart != snapshot.cycleStart {
+            let cycleStart = snapshot.cycleStart
+            lastScreenBreakCycleStart = cycleStart
+            screenBreakGate = ScreenBreakGate(cycleStart: cycleStart, scheduledEnd: snapshot.phaseEnd)
+            beginCheckIn(id: sessionID(for: cycleStart))
+            refreshDueReminders(cycleStart: cycleStart, repeatPrompt: true)
+            if let currentTaskID = currentTask?.id {
+                collapsedTaskIDs.remove(currentTaskID)
             }
+            if !isBreakVisible { isBreakVisible = true }
+            overlayController.showBreak(model: self)
             return
         }
-
-        if overlayController.mode == .screenBreak {
-            finalizeCurrentCheckIn()
-            overlayController.hide()
-            if isBreakVisible { isBreakVisible = false }
-        }
-        activeBreakID = nil
 
         // Planning gates apply from the morning routine through 23:00. The
         // 18:00 save covers only the normal evening through 21:30; at 21:30 a
@@ -2626,7 +2658,6 @@ final class AppModel: ObservableObject {
         // it should not cover the dashboard until the next block begins.
         guard isPlanningGateRequired else {
             if isArmed { isArmed = false }
-            activeBreakID = nil
             if overlayController.mode == .planningGate { overlayController.hide() }
             if isBreakVisible { isBreakVisible = false }
             return
@@ -2634,7 +2665,6 @@ final class AppModel: ObservableObject {
 
         guard isPlanCommitted else {
             if isArmed { isArmed = false }
-            activeBreakID = nil
             if overlayController.mode != .planningGate {
                 overlayController.showPlanning(model: self)
             }

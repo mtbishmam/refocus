@@ -174,7 +174,12 @@ The day is independently planned and snapshotted in four super-blocks:
   ReFocus is running and may be skipped at most three times in each six-hour
   Asia/Dhaka block (00:00–06:00, 06:00–12:00, 12:00–18:00, and 18:00–00:00).
   A skipped periodic break stays dismissed through that break's end; the
-  allowance resets at each six-hour boundary. The Settings toggle `Enable No
+  allowance resets at each six-hour boundary. Every periodic screen break
+  first requires a non-empty answer to “What is the one thing today?” before
+  revealing ReFocus AI and task controls; skip is available only after the
+  answer. If the five-minute window expires first, the blocker stays visible
+  until the user answers. After a late answer, the panels close within 30
+  seconds, or immediately with End screen break. The Settings toggle `Enable No
   Plan Block` defaults on and controls only the unsaved-plan overlay; disabling
   it leaves the periodic five-minute screen-break blocker active. Scheduled
   one-hour Rest blockers and the enabled no-plan blocker each offer 1-, 5-, and

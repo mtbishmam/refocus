@@ -26,6 +26,7 @@ final class BreakOverlayController {
             Task { @MainActor in
                 guard let self, !self.panels.isEmpty, let model = self.model, let mode = self.mode else { return }
                 self.buildPanels(model: model, mode: mode)
+                self.focusBreakPrompt()
             }
         }
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -35,7 +36,9 @@ final class BreakOverlayController {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.panels.isEmpty, let model = self.model, let mode = self.mode else { return }
-                self.buildPanels(model: model, mode: mode)
+                // Keep the active editor and its draft attached while moving
+                // between Spaces. Rest and planning can rebuild their panels.
+                if mode != .screenBreak { self.buildPanels(model: model, mode: mode) }
                 self.reassertPanelsAcrossSpaces()
             }
         }
@@ -63,12 +66,7 @@ final class BreakOverlayController {
     }
 
     func showBreak(model: AppModel) {
-        // Defense in depth: never construct the screen-break panels from stale
-        // UI state outside the two exact five-minute wall-clock windows.
-        guard model.snapshot.phase == .screenBreak else {
-            if mode == .screenBreak { hide() }
-            return
-        }
+        guard model.screenBreakGate != nil else { return }
         show(model: model, mode: .screenBreak)
     }
 
@@ -87,6 +85,7 @@ final class BreakOverlayController {
         NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
         buildPanels(model: model, mode: mode)
         bringPanelsToFront()
+        focusBreakPrompt()
     }
 
     func hide() {
@@ -100,7 +99,9 @@ final class BreakOverlayController {
     private func buildPanels(model: AppModel, mode: ReFocusOverlayMode) {
         panels.forEach { $0.orderOut(nil) }
         let primaryScreen = NSScreen.main ?? NSScreen.screens.first
-        let orderedScreens = NSScreen.screens.sorted { left, _ in left == primaryScreen }
+        let orderedScreens = NSScreen.screens.sorted { left, right in
+            left == primaryScreen && right != primaryScreen
+        }
         panels = orderedScreens.map { screen in
             let panel = KeyablePanel(
                 contentRect: screen.frame,
@@ -124,7 +125,7 @@ final class BreakOverlayController {
             panel.canHide = false
             panel.isMovable = false
             panel.isFloatingPanel = true
-            panel.becomesKeyOnlyIfNeeded = true
+            panel.becomesKeyOnlyIfNeeded = mode != .screenBreak
             panel.animationBehavior = .none
             panel.isReleasedWhenClosed = false
             let isPrimary = screen == primaryScreen
@@ -163,9 +164,16 @@ final class BreakOverlayController {
         }
         // Do not call NSApp.activate here. A regular app activation can leave
         // the user's full-screen Space before the all-Spaces panel is shown.
-        // The non-activating panel becomes key only when the user interacts
-        // with its editor or controls.
-        if NSApp.isActive { panels.first?.makeKeyAndOrderFront(nil) }
+        // Reordering an existing break panel must not interrupt its editor or
+        // take focus back from Quick Note.
+        if mode != .screenBreak && NSApp.isActive { panels.first?.makeKeyAndOrderFront(nil) }
+    }
+
+    private func focusBreakPrompt() {
+        guard mode == .screenBreak, let gate = model?.screenBreakGate, gate.dismissAt == nil else { return }
+        let pointer = NSEvent.mouseLocation
+        let panel = panels.first { $0.frame.contains(pointer) } ?? panels.first
+        panel?.makeKey()
     }
 
     private func reassertPanelsAcrossSpaces() {

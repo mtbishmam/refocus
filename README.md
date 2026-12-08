@@ -65,7 +65,12 @@ During a screen break, each expanded work item is a compact execution editor:
 task name, MVP, Description, and three subtasks only. The current task is always
 expanded. Description is the one record of what happened and how execution
 could improve or become faster; Diff, focus logs, and day analysis all use it.
-Periodic breaks may be skipped three times per Dhaka day, and the overlay
+Each periodic break first requires an answer to “What is the one thing today?”;
+the AI and task panels and skip control appear only after a non-empty answer.
+The blocker stays visible if the five-minute interval ends before the answer.
+After a late answer, the panels close after 30 seconds or when you select
+**End screen break**. Periodic breaks may be skipped three times per six-hour
+Dhaka block, and the overlay
 follows macOS full-screen Space changes.
 
 The ReFocus menu-bar icon is a retained AppKit status item with an active-Space

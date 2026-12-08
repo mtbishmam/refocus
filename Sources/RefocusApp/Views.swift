@@ -3211,18 +3211,42 @@ struct SettingsView: View {
 
 struct BreakOverlayView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var intentionDraft = ""
 
     var body: some View {
         ZStack {
             Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea()
             VStack(spacing: 20) {
                 BreakClockHeader(model: model, clock: model.clockDisplay)
-                HStack(spacing: 0) {
-                    ScreenBreakAIChatPanel()
-                    Divider().overlay(Color.white.opacity(0.2))
-                    TodayPlanPanel()
+                if model.screenBreakGate?.dismissAt != nil {
+                    HStack(spacing: 0) {
+                        ScreenBreakAIChatPanel()
+                        Divider().overlay(Color.white.opacity(0.2))
+                        TodayPlanPanel()
+                    }
+                    .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+                } else {
+                    VStack(spacing: 20) {
+                        Image(systemName: "scope")
+                            .font(.system(size: 42, weight: .medium))
+                            .foregroundStyle(.orange)
+                        Text("What is the one thing today?")
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .multilineTextAlignment(.center)
+                        ScreenBreakAnswerField(text: $intentionDraft, submit: model.submitScreenBreakIntention)
+                            .frame(height: 26)
+                            .padding(16)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.16)))
+                            .frame(maxWidth: 640)
+                        Button("Continue") { model.submitScreenBreakIntention(intentionDraft) }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.orange)
+                            .disabled(intentionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
                 }
-                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
             }
             .padding(.horizontal, 36)
             .padding(.bottom, 36)
@@ -3232,6 +3256,83 @@ struct BreakOverlayView: View {
             .padding(.top, 36)
         }
         .foregroundStyle(.white)
+    }
+}
+
+private struct ScreenBreakAnswerField: NSViewRepresentable {
+    @Binding var text: String
+    var submit: (String) -> Void
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = AnswerTextField(string: text)
+        field.placeholderString = "Name the one thing you want to make progress on"
+        field.setAccessibilityLabel("What is the one thing today?")
+        field.font = .systemFont(ofSize: 18)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        (field.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
+        field.delegate = context.coordinator
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.submitAnswer(_:))
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.currentEditor() == nil, field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: ScreenBreakAnswerField
+
+        init(parent: ScreenBreakAnswerField) { self.parent = parent }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            parent.text = field.stringValue
+        }
+
+        @objc func submitAnswer(_ field: NSTextField) {
+            parent.submit(field.stringValue)
+        }
+    }
+
+    private final class AnswerTextField: NSTextField {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var needsPanelToBecomeKey: Bool { true }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+            super.viewWillMove(toWindow: newWindow)
+            if let newWindow {
+                NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
+                                                       name: NSWindow.didBecomeKeyNotification, object: newWindow)
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.initialFirstResponder = self
+            focusAnswer()
+        }
+
+        @objc private func windowBecameKey(_ notification: Notification) {
+            focusAnswer()
+        }
+
+        private func focusAnswer() {
+            // SwiftUI attaches the field before the panel is ordered onscreen.
+            // Wait for attachment to complete before installing its editor.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window, window.isKeyWindow, self.currentEditor() == nil else { return }
+                window.makeFirstResponder(self)
+            }
+        }
     }
 }
 
@@ -3308,28 +3409,41 @@ private struct BreakClockHeader: View {
     var body: some View {
         let clockSnapshot = clock.snapshot
         let currentTime = clockSnapshot.phaseEnd.addingTimeInterval(-TimeInterval(clockSnapshot.secondsRemaining))
+        let gate = model.screenBreakGate
+        let deadline = gate?.dismissAt ?? gate?.scheduledEnd ?? currentTime
+        let remaining = max(0, Int(ceil(deadline.timeIntervalSince(currentTime))))
         VStack(spacing: 4) {
             Text("SCREEN BREAK")
                 .font(.system(size: 16, weight: .bold, design: .rounded))
                 .tracking(3)
                 .foregroundStyle(.orange)
                 .offset(y: 6)
-            Text(model.countdownText).font(.system(size: 64, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(String(format: "%02d:%02d", remaining / 60, remaining % 60))
+                .font(.system(size: 64, weight: .bold, design: .rounded))
+                .monospacedDigit()
             Text(model.currentTaskTitle).font(.title2.bold())
             Text(ReFocusOverlayDateTime.string(from: currentTime))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.68))
                 .monospacedDigit()
-            Button {
-                model.skipCurrentScreenBreak()
-            } label: {
-                Text(model.screenBreakSkipsRemaining > 0
-                     ? "Skip this break · \(model.screenBreakSkipsRemaining) left this block"
-                     : "Block skip limit reached")
+            if let gate, gate.dismissAt != nil {
+                if currentTime >= gate.scheduledEnd {
+                    Button("End screen break") { model.finishOverdueScreenBreak() }
+                        .buttonStyle(.bordered)
+                        .padding(.top, 4)
+                } else {
+                    Button {
+                        model.skipCurrentScreenBreak()
+                    } label: {
+                        Text(model.screenBreakSkipsRemaining > 0
+                             ? "Skip this break · \(model.screenBreakSkipsRemaining) left this block"
+                             : "Block skip limit reached")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.screenBreakSkipsRemaining == 0)
+                    .padding(.top, 4)
+                }
             }
-            .buttonStyle(.bordered)
-            .disabled(model.screenBreakSkipsRemaining == 0)
-            .padding(.top, 4)
         }
     }
 }

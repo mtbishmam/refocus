@@ -77,6 +77,11 @@ What-did/Better/Faster check-ins decode into one Description without discarding
 history. Periodic five-minute screen breaks can be skipped no more than three
 times in each six-hour Asia/Dhaka block (00:00–06:00, 06:00–12:00,
 12:00–18:00, and 18:00–00:00); the allowance resets at each boundary.
+Each break first displays a required “What is the one thing today?” answer.
+ReFocus AI and Today task controls, including the skip control, appear only
+after a non-empty answer. If the five-minute interval expires before the answer,
+the overlay remains until the user answers. A late answer reveals the panels
+for up to 30 seconds with an explicit End screen break button.
 Screen-saver-level panels join all Spaces, reassert
 themselves after active-Space changes, and remain above full-screen apps.
 
