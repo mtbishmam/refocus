@@ -82,7 +82,10 @@ final class BreakOverlayController {
         if panels.isEmpty { savedPresentationOptions = NSApp.presentationOptions }
         self.model = model
         self.mode = mode
-        NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
+        // Keep normal app switching and Force Quit available as recovery
+        // paths. The overlay is still always-on-top and spans Spaces, but it
+        // must never make the Mac feel trapped if its content stops responding.
+        NSApp.presentationOptions = [.hideDock, .hideMenuBar]
         buildPanels(model: model, mode: mode)
         bringPanelsToFront()
         focusBreakPrompt()
@@ -103,12 +106,16 @@ final class BreakOverlayController {
             left == primaryScreen && right != primaryScreen
         }
         panels = orderedScreens.map { screen in
+            let styleMask: NSWindow.StyleMask = mode == .screenBreak
+                ? [.borderless]
+                : [.borderless, .nonactivatingPanel]
             let panel = KeyablePanel(
                 contentRect: screen.frame,
-                // A non-activating panel can be ordered above another app's
-                // full-screen Space without macOS switching back to the Space
-                // that owns ReFocus's ordinary dashboard window.
-                styleMask: [.borderless, .nonactivatingPanel],
+                // The first screen-break question must accept keyboard input.
+                // Unlike planning/rest blockers, its panel is activatable so
+                // clicking anywhere selects ReFocus and makes this key window.
+                // All-Spaces/full-screen-auxiliary behavior retains coverage.
+                styleMask: styleMask,
                 backing: .buffered,
                 defer: false,
                 screen: screen
@@ -162,10 +169,9 @@ final class BreakOverlayController {
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
             panel.orderFrontRegardless()
         }
-        // Do not call NSApp.activate here. A regular app activation can leave
-        // the user's full-screen Space before the all-Spaces panel is shown.
-        // Reordering an existing break panel must not interrupt its editor or
-        // take focus back from Quick Note.
+        // Screen-break activation is handled when first shown and by normal
+        // AppKit click activation. Reordering an existing panel must not steal
+        // focus from Quick Note or an editor.
         if mode != .screenBreak && NSApp.isActive { panels.first?.makeKeyAndOrderFront(nil) }
     }
 
@@ -173,7 +179,13 @@ final class BreakOverlayController {
         guard mode == .screenBreak, let gate = model?.screenBreakGate, gate.dismissAt == nil else { return }
         let pointer = NSEvent.mouseLocation
         let panel = panels.first { $0.frame.contains(pointer) } ?? panels.first
-        panel?.makeKey()
+        panel?.makeKeyAndOrderFront(nil)
+        // Make the first answer field genuinely editable as soon as the break
+        // appears. The selected panel already belongs to the active Space via
+        // .canJoinAllSpaces/.fullScreenAuxiliary, so activating ReFocus keeps
+        // the overlay above full-screen apps instead of targeting its dashboard.
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
     }
 
     private func reassertPanelsAcrossSpaces() {

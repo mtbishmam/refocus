@@ -179,9 +179,13 @@ The day is independently planned and snapshotted in four super-blocks:
   revealing ReFocus AI and task controls; skip is available only after the
   answer. If the five-minute window expires first, the blocker stays visible
   until the user answers. After a late answer, the panels close within 30
-  seconds, or immediately with End screen break. The Settings toggle `Enable No
-  Plan Block` defaults on and controls only the unsaved-plan overlay; disabling
-  it leaves the periodic five-minute screen-break blocker active. Scheduled
+  seconds, or immediately with End screen break. Screen-break panels must be
+  activatable: clicking anywhere on one selects ReFocus, and the first-answer
+  field receives keyboard focus. Never disable app switching; Command-Q and
+  macOS Force Quit remain recovery paths while blockers are visible. The
+  Settings toggle `Enable No Plan Block` defaults on and controls only the
+  unsaved-plan overlay; disabling it leaves the periodic five-minute
+  screen-break blocker active. Scheduled
   one-hour Rest blockers and the enabled no-plan blocker each offer 1-, 5-, and
   10-minute temporary releases before relocking. A release yields to the next
   periodic screen break if it would overlap it. The no-plan blocker also

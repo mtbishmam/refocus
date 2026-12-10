@@ -18,6 +18,10 @@ struct ReFocusApplication: App {
         // to reopen when the dashboard was last shown elsewhere.
         Settings { EmptyView() }
         .commands {
+            CommandGroup(replacing: .appTermination) {
+                Button("Quit ReFocus") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q", modifiers: .command)
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") { ReFocusRuntime.model.undoTaskChange() }
                     .keyboardShortcut("z", modifiers: .command)

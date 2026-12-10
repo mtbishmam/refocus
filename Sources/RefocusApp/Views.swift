@@ -3329,7 +3329,8 @@ private struct ScreenBreakAnswerField: NSViewRepresentable {
             // SwiftUI attaches the field before the panel is ordered onscreen.
             // Wait for attachment to complete before installing its editor.
             DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window, window.isKeyWindow, self.currentEditor() == nil else { return }
+                guard let self, let window = self.window, window.isKeyWindow else { return }
+                if let editor = self.currentEditor(), window.firstResponder === editor { return }
                 window.makeFirstResponder(self)
             }
         }

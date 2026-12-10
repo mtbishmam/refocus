@@ -22,6 +22,11 @@ under two seconds for online convergence under ordinary network conditions.
 | Markdown projector | One-way `tasks.md` and clean daily logs for Obsidian |
 | MCP | Compact optimization context plus explicit, write-scoped Daily edits and quick scheduled-task creation |
 
+Screen-break overlays use an activatable all-Spaces/full-screen-auxiliary key
+panel so clicks select ReFocus and the initial intention field can receive
+input. Do not disable macOS app switching while a blocker is shown; Command-Q
+and Force Quit must remain available as emergency recovery paths.
+
 The canonical Site is private at the Sites dispatch layer. Native sync and the
 local Codex MCP proxy therefore authenticate twice: `OAI-Sites-Authorization`
 crosses the Site gate, then the scoped ReFocus bearer token selects and
