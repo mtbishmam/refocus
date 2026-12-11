@@ -221,6 +221,20 @@ The day is independently planned and snapshotted in four super-blocks:
   full URL/title only for tabs closed at the limit, retain at most 100 recent
   links, and provide a way to reopen them.
 
+## Workspace restoration
+
+- Workspace is a built-in macOS feature available from the ReFocus menu and
+  Settings. ReFocus manages its bundled Accessibility component through
+  Launch Services; keep the main app sandboxed and don't add a second status
+  item or login toggle. Workspace needs no SIP changes and keeps snapshots,
+  profiles and settings out of ReFocus sync and AI. Automatic capture and
+  recovery and browser backup remain user-controlled.
+- Default targets are Obsidian, Notion, and the installed Codex host. Brave
+  and Chrome use native browser restore by default; their optional backup
+  never replaces existing tabs. Keep unsupported Space operations out of the
+  restore path and verify every cross-Desktop move by reading membership.
+  See [Workspace compatibility and setup](docs/workspace.md).
+
 ## Native ReFocus AI
 
 - The AI tab and screen-break AI panel use the OpenAI Responses API with

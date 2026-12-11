@@ -98,6 +98,13 @@ the split can be closed independently and its conversation remains in the AI
 tab. Response text supports mouse selection across the entire multi-paragraph
 message.
 
+## Workspace restoration
+
+[Workspace](docs/workspace.md) is built into the ReFocus macOS app. Open it
+from ReFocus Settings or the ReFocus menu to restore selected window layouts.
+Obsidian, Notion and Codex are included by default. Snapshots and profiles
+stay on this Mac. The guide covers permissions, restart setup and compatibility.
+
 ## Build and verify
 
 ```sh

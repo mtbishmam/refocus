@@ -110,6 +110,14 @@ to whichever Space the user is currently viewing, independent of the
 dashboard window's last Space. Launch at login is user-controlled from
 Settings and is not enabled implicitly at startup.
 
+[Workspace](workspace.md) is a built-in macOS feature available from the
+ReFocus menu and Settings. ReFocus owns the lifetime of its bundled, separately
+signed access component; there is no separate status item or login item.
+Launch Services keeps cross-app Accessibility out of the sandboxed main
+process. Workspace's local archive and adapters do not access the ReFocus
+store, AI, vault or sync. Automatic saving, restart recovery, browser backup
+and shortcuts are still individually user-controlled.
+
 On the canonical personal Site, authenticated browser sessions from either of
 the user's ChatGPT accounts resolve to the durable owner attached to the first
 Mac write token. A bearer device token always takes precedence over a Sites

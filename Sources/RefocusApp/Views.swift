@@ -24,6 +24,7 @@ struct MenuContentView: View {
             Button("Open Dashboard") {
                 DashboardWindowController.shared.show(model: model)
             }
+            Button("Workspace…") { WorkspaceLauncher.open() }
             Divider()
             Button("Quit ReFocus") { NSApp.terminate(nil) }
         }
@@ -2984,6 +2985,12 @@ struct SettingsView: View {
             Section("Blockers") {
                 Toggle("Enable No Plan Block", isOn: $model.noPlanBlockEnabled)
                 Text("When enabled, ReFocus blocks work until the active plan is saved. The regular five-minute screen break stays enabled either way.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Workspace") {
+                Button("Open Workspace…") { WorkspaceLauncher.open() }
+                Text("Save or restore Desktops, manage profiles, and set up automatic recovery. Workspace snapshots stay on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

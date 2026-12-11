@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import RefocusCore
 
 enum CheckFailure: Error, CustomStringConvertible {
@@ -51,6 +52,114 @@ func check(_ name: String, _ body: () throws -> Void) rethrows {
 }
 
 do {
+    try check("Workspace matches duplicate titles one-to-one without trusting stale window IDs") {
+        let left = WorkspaceWindow(systemID: 1, title: "Notes", frame: CGRect(x: 0, y: 0, width: 600, height: 400), ordinal: 0)
+        let right = WorkspaceWindow(systemID: 2, title: "Notes", frame: CGRect(x: 650, y: 0, width: 600, height: 400), ordinal: 1)
+        var swappedID = right
+        swappedID.systemID = 1
+        try expect(WorkspacePolicy.windowMatches([left, right], [swappedID, left], sameProcess: false) == [0: 1, 1: 0],
+                   "Window IDs from a different process lifetime outranked geometry")
+        var changedTitle = left
+        changedTitle.title = "Changed"
+        try expect(WorkspacePolicy.windowMatches([left], [changedTitle, right], sameProcess: true) == [0: 0],
+                   "Same-process identity was lost when its title changed")
+    }
+    try check("Inactive Workspace windows use scoped IDs or mutually unique geometry") {
+        let left = CGRect(x: 0, y: 40, width: 600, height: 400)
+        let right = CGRect(x: 600, y: 40, width: 600, height: 400)
+        var original = WorkspaceWindow(systemID: 17, title: "Original", frame: left, displayID: "Primary", ordinal: 0)
+        original.spaces = [8]
+        var relocated = WorkspaceWindow(systemID: 17, frame: right, displayID: "Primary", ordinal: 1)
+        relocated.desktopMetadataOnly = true
+        relocated.spaces = [9]
+        try expect(WorkspacePolicy.windowMatches([original], [relocated], sameProcess: true) == [0: 0],
+                   "The same window on another Desktop was not found")
+        try expect(WorkspacePolicy.windowMatches([original], [relocated], sameProcess: false).isEmpty,
+                   "Stale server window ID was trusted across app restarts")
+        var replacement = relocated
+        replacement.systemID = 23
+        replacement.frame = left
+        try expect(WorkspacePolicy.windowMatches([original], [relocated, replacement], sameProcess: false) == [0: 1],
+                   "A unique frame match did not recover an inactive window")
+        var twin = replacement
+        twin.systemID = 24
+        try expect(WorkspacePolicy.windowMatches([original], [replacement, twin], sameProcess: false).isEmpty,
+                   "An ambiguous inactive window was selected")
+    }
+    try check("Workspace remaps existing Desktops and clamps windows after a display disconnects") {
+        let external = WorkspaceDisplay(id: "External", usableFrame: CGRect(x: 1500, y: -100, width: 1920, height: 1000))
+        let internalDisplay = WorkspaceDisplay(id: "Internal", usableFrame: CGRect(x: 0, y: 30, width: 1400, height: 860))
+        var saved = WorkspaceWindow(frame: CGRect(x: 2000, y: 300, width: 1200, height: 600), displayID: "External", ordinal: 0)
+        saved.spaces = [12]
+        let chosen = WorkspacePolicy.destinationFrame(for: saved, previous: [external], current: [internalDisplay])
+        try expect(internalDisplay.usableFrame.contains(chosen), "Disconnected-monitor window was still offscreen")
+        let old = WorkspaceSpaceDisplay(id: "External", active: 12, orderedSpaces: [
+            .init(id: 11, uuid: "a", kind: 0), .init(id: 12, uuid: "b", kind: 0), .init(id: 13, uuid: nil, kind: 4)
+        ])
+        let new = WorkspaceSpaceDisplay(id: "External", active: 21, orderedSpaces: [
+            .init(id: 22, uuid: "b", kind: 0), .init(id: 21, uuid: "a", kind: 0)
+        ])
+        try expect(WorkspacePolicy.desktopDestination(for: saved, saved: [old], current: [new], sameBoot: false) == 22,
+                   "Desktop identity was lost after reordering and reboot")
+        let missing = WorkspaceSpaceDisplay(id: "External", active: 21, orderedSpaces: [.init(id: 21, uuid: "a", kind: 0)])
+        try expect(WorkspacePolicy.desktopDestination(for: saved, saved: [old], current: [missing], sameBoot: false) == nil,
+                   "A missing Desktop was replaced with an unrelated one")
+    }
+    try check("Workspace preserves saved bounds and stages only on a safe Desktop") {
+        let monitor = WorkspaceDisplay(id: "Primary", usableFrame: CGRect(x: 8, y: 40, width: 1700, height: 1050))
+        // A tiled or partly off-screen window can extend beyond the usable
+        // area. Do not normalize its exact recorded bounds on the same screen.
+        let frame = CGRect(x: 0, y: 37, width: 855, height: 1074)
+        let window = WorkspaceWindow(frame: frame, displayID: monitor.id, ordinal: 0)
+        try expect(WorkspacePolicy.destinationFrame(for: window, previous: [monitor], current: [monitor]) == frame,
+                   "Same-display restore unexpectedly clamped saved bounds")
+        try expect(WorkspacePolicy.matchesRestoredFrame(frame.offsetBy(dx: 1, dy: 0), frame),
+                   "WindowServer point rounding was considered a failed restore")
+        try expect(!WorkspacePolicy.matchesRestoredFrame(frame.offsetBy(dx: 4, dy: 0), frame),
+                   "The fuzzy identity tolerance hid a position error")
+        let desktops: [WorkspaceSpace] = [.init(id: 9, uuid: nil, kind: 0), .init(id: 10, uuid: nil, kind: 0),
+                                          .init(id: 11, uuid: nil, kind: 4)]
+        let other = WorkspaceSpaceDisplay(id: "Other", active: 22, orderedSpaces: [.init(id: 22, uuid: nil, kind: 0)])
+        let online = WorkspaceSpaceDisplay(id: "Primary", active: 9, orderedSpaces: desktops)
+        let fullscreen = WorkspaceSpaceDisplay(id: "Primary", active: 11, orderedSpaces: desktops)
+        try expect(WorkspacePolicy.geometryStagingDesktop(for: 10, in: [other, online]) == 9,
+                   "Staging did not use the target display's active ordinary Desktop")
+        try expect(WorkspacePolicy.geometryStagingDesktop(for: 10, in: [other, fullscreen]) == nil,
+                   "Staging tried to use fullscreen or an unrelated display")
+    }
+    try check("Workspace archive recovers from a corrupt newest snapshot and profiles import independently") {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-workspace-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = WorkspaceArchive(directory: dir)
+        var snapshot = WorkspaceSnapshot(boot: "boot-1", displays: [], spaces: [], frontmost: "md.obsidian", apps: [
+            .init(bundleID: "md.obsidian", windows: [.init(title: "Vault", frame: CGRect(x: 0, y: 0, width: 600, height: 400), ordinal: 0)])
+        ])
+        try archive.save(snapshot, retention: 2)
+        let first = snapshot
+        snapshot.id = UUID()
+        snapshot.capturedAt = snapshot.capturedAt.addingTimeInterval(10)
+        try archive.save(snapshot, retention: 2)
+        let history = dir.appendingPathComponent("History")
+        let newest = try require(FileManager.default.contentsOfDirectory(at: history, includingPropertiesForKeys: nil)
+            .first { $0.lastPathComponent.contains(snapshot.id.uuidString) }, "Newest snapshot missing")
+        try Data("broken".utf8).write(to: newest, options: .atomic)
+        let recovered = try archive.recent()
+        try expect(recovered == [first], "Corruption did not fall back to the last known good snapshot")
+        let profile = WorkspaceProfile(name: "Study", snapshot: first)
+        let export = dir.appendingPathComponent("Export.json")
+        try archive.saveProfiles([profile])
+        try archive.export(profile, to: export)
+        let imported = try archive.importProfile(from: export)
+        try expect(imported.id != profile.id && imported.snapshot == first, "Import reused the profile ID or lost the snapshot")
+    }
+    try check("Browser workspace recovery adds only missing ordinary URLs") {
+        let watch = "https://www.youtube.com/watch?v=example"
+        let kept = WorkspacePolicy.missingBrowserURLs([
+            watch, "https://example.org/page?token=private&sort=new#local",
+            "https://example.org/page?sort=new", "chrome://settings", "https://name:secret@example.org/"
+        ], existing: [watch])
+        try expect(kept == ["https://example.org/page?sort=new"], "Existing tabs or sensitive URL components were not filtered")
+    }
     try check("Screen break answers use the displayed break's deadline") {
         let clock = WallClock()
         let cycle = clock.snapshot(at: try date("2026-08-05 10:55:00"))

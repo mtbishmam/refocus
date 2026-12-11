@@ -5,6 +5,7 @@ project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_dir"
 
 swift build -c release --product ReFocus
+swift build -c release --product ReFocusWorkspace
 
 app_dir="$project_dir/.build/release/ReFocus.app"
 legacy_app_dir="$project_dir/.build/release/Refocus.app"
@@ -25,6 +26,11 @@ fi
 /bin/cp "$binary" "$app_dir/Contents/MacOS/ReFocus"
 /bin/cp "$project_dir/Support/Info.plist" "$app_dir/Contents/Info.plist"
 
+workspace_app="$app_dir/Contents/Helpers/ReFocus Workspace.app"
+/bin/mkdir -p "$workspace_app/Contents/MacOS"
+/bin/cp "$project_dir/.build/release/ReFocusWorkspace" "$workspace_app/Contents/MacOS/ReFocusWorkspace"
+/bin/cp "$project_dir/Support/Workspace-Info.plist" "$workspace_app/Contents/Info.plist"
+
 if [ -d "$iconset_dir" ]; then
     /bin/rm -rf "$iconset_dir"
 fi
@@ -42,11 +48,16 @@ fi
 /usr/bin/iconutil -c icns "$iconset_dir" -o "$icon_file"
 /bin/cp "$icon_file" "$app_dir/Contents/Resources/ReFocus.icns"
 
-/usr/bin/codesign --force --deep --sign - \
+/usr/bin/codesign --force --options runtime --sign "${REFOCUS_SIGN_IDENTITY:--}" \
+    --entitlements "$project_dir/Support/Workspace.entitlements" \
+    "$workspace_app"
+
+/usr/bin/codesign --force --sign "${REFOCUS_SIGN_IDENTITY:--}" \
     --entitlements "$project_dir/Support/Refocus.entitlements" \
     "$app_dir"
 
 /usr/bin/codesign --verify --deep --strict "$app_dir"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
+/usr/bin/plutil -lint "$workspace_app/Contents/Info.plist"
 
 echo "$app_dir"

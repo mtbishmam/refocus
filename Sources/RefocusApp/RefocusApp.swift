@@ -22,6 +22,9 @@ struct ReFocusApplication: App {
                 Button("Quit ReFocus") { NSApp.terminate(nil) }
                     .keyboardShortcut("q", modifiers: .command)
             }
+            CommandGroup(after: .appSettings) {
+                Button("Workspace…") { WorkspaceLauncher.open() }
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") { ReFocusRuntime.model.undoTaskChange() }
                     .keyboardShortcut("z", modifiers: .command)
@@ -55,6 +58,7 @@ final class ReFocusAppDelegate: NSObject, NSApplicationDelegate {
         installStatusItem()
         globalQuickNote = GlobalQuickNoteController(model: ReFocusRuntime.model)
         globalVoiceRecording = GlobalVoiceRecordingController(model: ReFocusRuntime.model)
+        WorkspaceLauncher.start()
         // MenuBarExtra apps do not automatically instantiate ordinary windows.
         // Show the dashboard explicitly so `open ReFocus.app` has visible output.
         DispatchQueue.main.async {
@@ -72,6 +76,10 @@ final class ReFocusAppDelegate: NSObject, NSApplicationDelegate {
         ReFocusRuntime.model.syncCloudNow()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        WorkspaceLauncher.stop()
+    }
+
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.behavior = .removalAllowed
@@ -84,7 +92,7 @@ final class ReFocusAppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
 
         let panel = StatusMenuPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 270),
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 305),
             content: MenuContentView()
                 .environmentObject(ReFocusRuntime.model)
         )
