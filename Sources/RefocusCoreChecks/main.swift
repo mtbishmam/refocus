@@ -1878,6 +1878,72 @@ do {
         )
         try expect(rows.first?.changes.contains(.metadata) == true, "Description change was absent from Diff")
     }
+    try check("ReFocus Plus spans midnight, ends after six hours and resets only at 06:00 Dhaka") {
+        let start = try date("2026-12-13 19:00:00")
+        let midnight = try date("2026-12-14 00:00:00")
+        let end = try date("2026-12-14 01:00:00")
+        let curfew = try date("2026-12-14 02:00:00")
+        let reset = try date("2026-12-14 06:00:00")
+        let phase = RefocusPlusPolicy.phase(at:startedAt:)
+        try expect(phase(midnight, start) == .entertainment(until: end), "Midnight cut or restarted a session")
+        try expect(phase(end, start) == .finished(until: reset), "Expired session could be restarted early")
+        try expect(phase(curfew, start) == .curfew(until: reset), "Curfew did not override session")
+        try expect(phase(curfew.addingTimeInterval(-1), curfew.addingTimeInterval(-3_600)) == .entertainment(until: curfew),
+                   "Late session was not clipped to curfew")
+        try expect(phase(reset.addingTimeInterval(-1), nil) == .curfew(until: reset), "Curfew lifted early")
+        try expect(phase(reset, start) == .ready, "Curfew and session did not reset at 06:00")
+    }
+    try check("ReFocus Plus persists one session locally through reopen and refuses curfew starts") {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-plus-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let url = temp.appendingPathComponent("refocus.sqlite3")
+        let store = try RefocusStore(databaseURL: url, calendar: calendar)
+        let curfew = try date("2026-12-13 03:00:00")
+        let start = try date("2026-12-13 19:00:00")
+        let expired = try date("2026-12-14 01:20:00")
+        let reset = try date("2026-12-14 06:00:00")
+        let deniedCurfew = try store.startEntertainmentIfReady(at: curfew)
+        let first = try store.startEntertainmentIfReady(at: start)
+        let reopened = try RefocusStore(databaseURL: url, calendar: calendar)
+        let persisted = try reopened.entertainmentStartedAt()
+        let deniedActive = try reopened.startEntertainmentIfReady(at: start.addingTimeInterval(60))
+        let deniedExpired = try reopened.startEntertainmentIfReady(at: expired)
+        let next = try reopened.startEntertainmentIfReady(at: reset)
+        try expect(deniedCurfew == nil && first == start && persisted == start, "Session did not persist or began during curfew")
+        try expect(deniedActive == nil && deniedExpired == nil && next == reset, "Session restarted before reset")
+    }
+    try check("Entertainment rules include full YouTube, MangaFire and the imported catalog without general site spillover") {
+        let sites = BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules)
+        try expect(sites.trackedDomains.count >= 500, "Expected the bundled category snapshot")
+        for url in ["https://www.youtube.com/watch?v=123", "https://m.youtube.com/shorts/123",
+                    "https://youtu.be/123", "https://mangafire.to/read/abc", "https://mangavyvy.com/"] {
+            try expect(sites.trackedRule(for: url) != nil, "Missing entertainment target \(url)")
+        }
+        for url in ["https://github.com", "https://google.com", "https://kobo.com/en/ebooks/history",
+                    "https://youtube.com.example.com/watch", "https://docs.google.com"] {
+            try expect(sites.trackedRule(for: url) == nil, "Unrelated URL matched \(url)")
+        }
+    }
+    try check("Social cooldown finds the first returning second of a shared rolling budget") {
+        let now = try date("2026-12-13 18:10:00")
+        let first = BrowserUsageSession(
+            host: "instagram.com", browserBundleID: "com.brave.Browser", browserName: "Brave",
+            startedAt: now.addingTimeInterval(-1_800), lastSeenAt: now.addingTimeInterval(-1_620),
+            endedAt: now.addingTimeInterval(-1_620)
+        )
+        let active = BrowserUsageSession(
+            host: "youtube.com", browserBundleID: "com.google.Chrome", browserName: "Chrome",
+            startedAt: now.addingTimeInterval(-120), lastSeenAt: now.addingTimeInterval(-2)
+        )
+        let unlock = BrowserUsagePolicy.nextAvailableAt(
+            in: [first, active], windowSeconds: 3_600, now: now, limitSeconds: 300,
+            usedSeconds: 300, activeSessionID: active.id
+        )
+        try expect(unlock == now.addingTimeInterval(1_801), "Cooldown did not age out the oldest second")
+        try expect(BrowserUsagePolicy.nextAvailableAt(in: [first], windowSeconds: 3_600, now: now,
+                      limitSeconds: 300, usedSeconds: 180) == nil, "A usable budget should not be cooling down")
+    }
     try check("Screen-break skips are durable and idempotent per six-hour block") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-break-skips-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)

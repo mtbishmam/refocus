@@ -329,6 +329,17 @@ actor VaultWorker {
         try store.browserUsageSeconds(inLast: seconds, at: now, activeSessionID: activeSessionID)
     }
 
+    func browserUsageBudget(at now: Date, activeSessionID: UUID?, limitSeconds: Int) throws
+        -> (used: Int, availableAt: Date?) {
+        try store.browserUsageBudget(inLast: 3_600, at: now, activeSessionID: activeSessionID, limitSeconds: limitSeconds)
+    }
+
+    func entertainmentStartedAt() throws -> Date? { try store.entertainmentStartedAt() }
+
+    func startEntertainmentIfReady(at now: Date) throws -> Date? {
+        try store.startEntertainmentIfReady(at: now)
+    }
+
     func saveClosedBrowserTab(_ tab: ClosedBrowserTab) throws {
         try store.saveClosedBrowserTab(tab)
     }

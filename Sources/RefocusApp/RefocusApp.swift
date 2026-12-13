@@ -73,6 +73,7 @@ final class ReFocusAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        ReFocusRuntime.model.refreshLoginStatus()
         ReFocusRuntime.model.syncCloudNow()
     }
 
@@ -105,6 +106,7 @@ final class ReFocusAppDelegate: NSObject, NSApplicationDelegate {
             panel.orderOut(sender)
             button.isHighlighted = false
         } else {
+            panel.resizeToContent()
             let size = panel.frame.size
             guard let statusWindow = button.window else { return }
             let buttonRect = statusWindow.convertToScreen(button.convert(button.bounds, to: nil))
@@ -153,6 +155,15 @@ private final class StatusMenuPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    func resizeToContent() {
+        guard let contentView else { return }
+        contentView.layoutSubtreeIfNeeded()
+        let height = contentView.fittingSize.height
+        if height.isFinite, height > 0 {
+            setContentSize(NSSize(width: 300, height: ceil(height)))
+        }
+    }
 
     override func resignKey() {
         super.resignKey()

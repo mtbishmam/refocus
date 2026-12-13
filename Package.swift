@@ -9,11 +9,13 @@ let package = Package(
         .library(name: "RefocusCore", targets: ["RefocusCore"]),
         .executable(name: "ReFocus", targets: ["RefocusApp"]),
         .executable(name: "ReFocusWorkspace", targets: ["RefocusWorkspace"]),
+        .executable(name: "ReFocusPlusEnforcer", targets: ["RefocusPlusEnforcer"]),
         .executable(name: "RefocusCoreChecks", targets: ["RefocusCoreChecks"]),
     ],
     targets: [
         .target(name: "WorkspaceSpaces", linkerSettings: [.linkedFramework("Foundation")]),
         .executableTarget(name: "RefocusWorkspace", dependencies: ["RefocusCore", "WorkspaceSpaces"]),
+        .executableTarget(name: "RefocusPlusEnforcer", dependencies: ["RefocusCore"]),
         .systemLibrary(name: "CSQLite"),
         .target(name: "RefocusCore", dependencies: ["CSQLite"]),
         .executableTarget(

@@ -103,8 +103,19 @@ final class AppModel: ObservableObject {
     @Published private(set) var browserLimitUsageSeconds = 0
     @Published private(set) var browserLimitActiveDomain: String?
     @Published private(set) var browserLimitSampledAt = Date()
+    @Published private(set) var browserLimitAvailableAt: Date?
     @Published private(set) var browserLimitStatus = "Website limits are off; no browser URLs are being read."
     @Published private(set) var closedBrowserTabs: [ClosedBrowserTab] = []
+    @Published private(set) var refocusPlusEnabled = UserDefaults.standard.bool(forKey: "refocus.plus.enabled")
+    @Published private(set) var entertainmentStartedAt: Date?
+    @Published private(set) var entertainmentStatus: String?
+    private static func loadEntertainmentRules() -> BrowserLimitSettings {
+        BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules
+            + (UserDefaults.standard.stringArray(forKey: "refocus.plus.additionalRules") ?? []))
+    }
+    @Published private(set) var entertainmentRuleCount = AppModel.loadEntertainmentRules().trackedDomains.count
+    private var entertainmentRules = AppModel.loadEntertainmentRules()
+    private let entertainmentNotice = EntertainmentNotice()
     var voiceShortcutChangeHandler: ((VoiceShortcutPreset) -> Void)?
     private var pendingVoiceRecording: (id: String, url: URL, recordedAt: Date)?
     private var voiceTranscriptionTask: Task<Void, Never>?
@@ -259,6 +270,36 @@ final class AppModel: ObservableObject {
     func openBrowserAutomationSettings() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    var isCurfewActive: Bool { refocusPlusEnabled && RefocusPlusPolicy.isCurfew(at: Date()) }
+
+    func setRefocusPlusEnabled(_ enabled: Bool) {
+        guard enabled != refocusPlusEnabled else { return }
+        refocusPlusEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "refocus.plus.enabled")
+        if enabled {
+            if SMAppService.mainApp.status == .notRegistered {
+                do { try SMAppService.mainApp.register() }
+                catch { errorMessage = "ReFocus Plus is enabled, but couldn’t register for login: \(error.localizedDescription)" }
+            }
+            refreshLoginStatus()
+        } else {
+            entertainmentNotice.dismiss()
+        }
+        tick()
+    }
+
+    func addEntertainmentRules(_ text: String) -> Bool {
+        let additions = BrowserLimitSettings.normalizedDomains(
+            text.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+        )
+        guard !additions.isEmpty else { return false }
+        let extra = UserDefaults.standard.stringArray(forKey: "refocus.plus.additionalRules") ?? []
+        UserDefaults.standard.set(BrowserLimitSettings.normalizedDomains(extra + additions), forKey: "refocus.plus.additionalRules")
+        entertainmentRules = Self.loadEntertainmentRules()
+        entertainmentRuleCount = entertainmentRules.trackedDomains.count
+        return true
     }
 
     func reopenClosedBrowserTab(_ tab: ClosedBrowserTab) {
@@ -1095,6 +1136,7 @@ final class AppModel: ObservableObject {
     }
 
     func stopWork() {
+        guard !isCurfewActive else { return }
         guard overlayController.mode != .planningGate else {
             errorMessage = planGateMessage
             return
@@ -1108,6 +1150,7 @@ final class AppModel: ObservableObject {
     }
 
     func takeOverlayBreak(minutes: Int) {
+        guard !isCurfewActive else { return }
         let nextScreenBreakAt = snapshot.phase == .focus && snapshot.phaseEnd > now
             ? snapshot.phaseEnd
             : nil
@@ -1153,8 +1196,10 @@ final class AppModel: ObservableObject {
                 guard Date() < releaseEnd else { return }
                 self.overlayPauseUntil = releaseEnd
                 self.isArmed = true
-                self.overlayController.hide()
-                self.isBreakVisible = false
+                if !self.isCurfewActive {
+                    self.overlayController.hide()
+                    self.isBreakVisible = false
+                }
             } catch {
                 self.isStartingUnplannedWorkBlock = false
                 self.errorMessage = "Could not start unplanned work: \(error.localizedDescription)"
@@ -2596,6 +2641,15 @@ final class AppModel: ObservableObject {
             }
         }
 
+        if refocusPlusEnabled && RefocusPlusPolicy.isCurfew(at: date) {
+            if overlayController.mode != .curfew { overlayController.showCurfew(model: self) }
+            if !isBreakVisible { isBreakVisible = true }
+            return
+        } else if overlayController.mode == .curfew {
+            overlayController.hide()
+            if isBreakVisible { isBreakVisible = false }
+        }
+
         if let pauseUntil = overlayPauseUntil {
             if date < pauseUntil {
                 if overlayController.mode != nil { overlayController.hide() }
@@ -3044,11 +3098,22 @@ final class AppModel: ObservableObject {
     private func startBrowserLimitMonitor(using worker: VaultWorker) {
         browserLimitTask?.cancel()
         let monitor = BrowserLimitMonitor(worker: worker) { [weak self] state in
-            self?.browserLimitUsageSeconds = state.usedSeconds
-            self?.browserLimitActiveDomain = state.activeDomain
-            self?.browserLimitSampledAt = state.sampledAt
-            self?.browserLimitStatus = state.message
-            self?.closedBrowserTabs = state.closedTabs
+            guard let self else { return }
+            if browserLimitUsageSeconds != state.usedSeconds || browserLimitActiveDomain != state.activeDomain {
+                browserLimitUsageSeconds = state.usedSeconds
+                browserLimitActiveDomain = state.activeDomain
+            }
+            if state.activeDomain != nil {
+                browserLimitSampledAt = state.sampledAt
+            }
+            if browserLimitAvailableAt != state.availableAt { browserLimitAvailableAt = state.availableAt }
+            if browserLimitStatus != state.message { browserLimitStatus = state.message }
+            if closedBrowserTabs != state.closedTabs { closedBrowserTabs = state.closedTabs }
+            if entertainmentStartedAt != state.entertainmentStartedAt { entertainmentStartedAt = state.entertainmentStartedAt }
+            if entertainmentStatus != state.entertainmentStatus { entertainmentStatus = state.entertainmentStatus }
+            if refocusPlusEnabled, let deadline = state.newEntertainmentDeadline {
+                entertainmentNotice.show(until: deadline)
+            }
         }
         browserLimitMonitor = monitor
         browserLimitTask = Task { [weak self] in
@@ -3059,8 +3124,10 @@ final class AppModel: ObservableObject {
                 await monitor.prepare()
                 await monitor.configure(settings)
                 while !Task.isCancelled {
+                    guard let self else { return }
                     let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                    await monitor.poll(frontmostBundleID: bundleID)
+                    await monitor.poll(frontmostBundleID: bundleID, plusEnabled: self.refocusPlusEnabled,
+                                       entertainmentRules: self.entertainmentRules)
                     try await Task.sleep(for: .seconds(2))
                 }
             } catch {
@@ -3083,7 +3150,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func refreshLoginStatus() {
+    func refreshLoginStatus() {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 

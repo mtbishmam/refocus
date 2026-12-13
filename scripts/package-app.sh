@@ -6,6 +6,7 @@ cd "$project_dir"
 
 swift build -c release --product ReFocus
 swift build -c release --product ReFocusWorkspace
+swift build -c release --product ReFocusPlusEnforcer
 
 app_dir="$project_dir/.build/release/ReFocus.app"
 legacy_app_dir="$project_dir/.build/release/Refocus.app"
@@ -31,6 +32,11 @@ workspace_app="$app_dir/Contents/Helpers/ReFocus Workspace.app"
 /bin/cp "$project_dir/.build/release/ReFocusWorkspace" "$workspace_app/Contents/MacOS/ReFocusWorkspace"
 /bin/cp "$project_dir/Support/Workspace-Info.plist" "$workspace_app/Contents/Info.plist"
 
+plus_enforcer="$app_dir/Contents/Helpers/ReFocus Plus Enforcer.app"
+/bin/mkdir -p "$plus_enforcer/Contents/MacOS"
+/bin/cp "$project_dir/.build/release/ReFocusPlusEnforcer" "$plus_enforcer/Contents/MacOS/ReFocusPlusEnforcer"
+/bin/cp "$project_dir/Support/PlusEnforcer-Info.plist" "$plus_enforcer/Contents/Info.plist"
+
 if [ -d "$iconset_dir" ]; then
     /bin/rm -rf "$iconset_dir"
 fi
@@ -53,11 +59,15 @@ fi
     "$workspace_app"
 
 /usr/bin/codesign --force --sign "${REFOCUS_SIGN_IDENTITY:--}" \
+    --options runtime "$plus_enforcer"
+
+/usr/bin/codesign --force --sign "${REFOCUS_SIGN_IDENTITY:--}" \
     --entitlements "$project_dir/Support/Refocus.entitlements" \
     "$app_dir"
 
 /usr/bin/codesign --verify --deep --strict "$app_dir"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
 /usr/bin/plutil -lint "$workspace_app/Contents/Info.plist"
+/usr/bin/plutil -lint "$plus_enforcer/Contents/Info.plist"
 
 echo "$app_dir"

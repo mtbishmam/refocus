@@ -207,6 +207,25 @@ public final class RefocusStore: @unchecked Sendable {
         try execute("DELETE FROM browser_usage_sessions WHERE COALESCE(ended_at, last_seen_at) < ?", [.double(cutoff)])
     }
 
+    public func entertainmentStartedAt() throws -> Date? {
+        try scalar("SELECT value FROM meta WHERE key = 'plus_entertainment_started_at_v1'")
+            .flatMap(Double.init)
+            .flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0) : nil }
+    }
+
+    public func startEntertainmentIfReady(at now: Date) throws -> Date? {
+        var result: Date?
+        try transaction {
+            guard RefocusPlusPolicy.phase(at: now, startedAt: try entertainmentStartedAt()) == .ready else { return }
+            try execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('plus_entertainment_started_at_v1', ?)",
+                [.text(String(now.timeIntervalSince1970))]
+            )
+            result = now
+        }
+        return result
+    }
+
     public func beginBrowserUsageSession(_ session: BrowserUsageSession) throws {
         try execute(
             """
@@ -248,15 +267,25 @@ public final class RefocusStore: @unchecked Sendable {
         at now: Date,
         activeSessionID: UUID? = nil
     ) throws -> Int {
+        try browserUsageBudget(inLast: seconds, at: now, activeSessionID: activeSessionID).used
+    }
+
+    public func browserUsageBudget(
+        inLast seconds: TimeInterval,
+        at now: Date,
+        activeSessionID: UUID? = nil,
+        limitSeconds: Int? = nil
+    ) throws -> (used: Int, availableAt: Date?) {
         let windowStart = now.addingTimeInterval(-max(0, seconds))
         var sessions: [BrowserUsageSession] = []
         try query(
             """
             SELECT id, host, browser_bundle_id, browser_name, started_at, last_seen_at, ended_at
             FROM browser_usage_sessions
-            WHERE started_at < ? AND COALESCE(ended_at, last_seen_at) > ?
+            WHERE started_at < ? AND (COALESCE(ended_at, last_seen_at) > ? OR id = ?)
             """,
-            [.double(now.timeIntervalSince1970), .double(windowStart.timeIntervalSince1970)]
+            [.double(now.timeIntervalSince1970), .double(windowStart.timeIntervalSince1970),
+             .text(activeSessionID?.uuidString.lowercased() ?? "")]
         ) { row in
             guard let id = row.text(0).flatMap(UUID.init(uuidString:)),
                   let host = row.text(1), let bundleID = row.text(2),
@@ -269,9 +298,16 @@ public final class RefocusStore: @unchecked Sendable {
                 lastSeenAt: Date(timeIntervalSince1970: row.double(5)), endedAt: endedAt
             ))
         }
-        return BrowserUsagePolicy.seconds(
+        let used = BrowserUsagePolicy.seconds(
             in: sessions, since: windowStart, through: now, activeSessionID: activeSessionID
         )
+        let availableAt = limitSeconds.flatMap {
+            BrowserUsagePolicy.nextAvailableAt(
+                in: sessions, windowSeconds: seconds, now: now, limitSeconds: $0,
+                usedSeconds: used, activeSessionID: activeSessionID
+            )
+        }
+        return (used, availableAt)
     }
 
     public func saveClosedBrowserTab(_ tab: ClosedBrowserTab) throws {

@@ -220,6 +220,26 @@ The day is independently planned and snapshotted in four super-blocks:
   outbox mutations. Store only host and timestamps during tracking; persist the
   full URL/title only for tabs closed at the limit, retain at most 100 recent
   links, and provide a way to reopen them.
+- The menu-bar panel shows remaining Website Limits budget and the time until
+  the first second becomes available again when it is exhausted. This display
+  is independent of ReFocus Plus.
+
+## ReFocus Plus
+
+- Plus defaults off and is enabled independently on each Mac. The 02:00–06:00
+  Asia/Dhaka curfew uses the native all-Spaces overlay while ReFocus runs. It
+  outranks temporary releases and regular overlays but never shuts down the
+  Mac, prevents quitting, or changes macOS Screen Time. Enabling Plus requests
+  Launch at Login if not already registered; the OS and user can disable it.
+- The first matching active browser tab or frontmost Stremio starts one durable
+  six-hour wall-clock session, limited by the next curfew. After it ends, matching
+  active tabs are closed and saved, and Stremio is quit, until 06:00. Browser
+  control remains active-tab-only, with explicit opt-in and macOS Automation.
+  Session and preferences remain local and do not sync. The bundled list accepts
+  user additions and is an offline snapshot, not a live crawler.
+- The unprivileged, one-shot bundled Plus enforcer can quit only the verified
+  Stremio bundle ID. It does not interact with Workspace, use administrator access
+  or install a login item. Main ReFocus remains sandboxed.
 
 ## Workspace restoration
 

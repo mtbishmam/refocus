@@ -5,6 +5,7 @@ enum ReFocusOverlayMode {
     case planningGate
     case rest
     case screenBreak
+    case curfew
 }
 
 @MainActor
@@ -74,6 +75,10 @@ final class BreakOverlayController {
         show(model: model, mode: .rest)
     }
 
+    func showCurfew(model: AppModel) {
+        show(model: model, mode: .curfew)
+    }
+
     private func show(model: AppModel, mode: ReFocusOverlayMode) {
         if self.mode == mode, !panels.isEmpty {
             bringPanelsToFront()
@@ -106,7 +111,8 @@ final class BreakOverlayController {
             left == primaryScreen && right != primaryScreen
         }
         panels = orderedScreens.map { screen in
-            let styleMask: NSWindow.StyleMask = mode == .screenBreak
+            let activating = mode == .screenBreak || mode == .curfew
+            let styleMask: NSWindow.StyleMask = activating
                 ? [.borderless]
                 : [.borderless, .nonactivatingPanel]
             let panel = KeyablePanel(
@@ -123,7 +129,7 @@ final class BreakOverlayController {
             // Full-screen apps occupy their own Space. A level above the
             // standard screen-saver tier plus all-Spaces/full-screen-auxiliary
             // behavior keeps the blocker above those windows as Spaces change.
-            panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+            panel.level = overlayLevel
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             panel.backgroundColor = .black
             panel.isOpaque = true
@@ -132,12 +138,14 @@ final class BreakOverlayController {
             panel.canHide = false
             panel.isMovable = false
             panel.isFloatingPanel = true
-            panel.becomesKeyOnlyIfNeeded = mode != .screenBreak
+            panel.becomesKeyOnlyIfNeeded = !activating
             panel.animationBehavior = .none
             panel.isReleasedWhenClosed = false
             let isPrimary = screen == primaryScreen
             let content: AnyView
             switch mode {
+            case .curfew:
+                content = AnyView(RefocusCurfewView().preferredColorScheme(.dark))
             case .planningGate:
                 content = AnyView(
                     PlanningGateOverlayView(isPrimary: isPrimary, clock: model.clockDisplay)
@@ -166,13 +174,19 @@ final class BreakOverlayController {
 
     private func bringPanelsToFront() {
         for panel in panels {
-            panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+            panel.level = overlayLevel
             panel.orderFrontRegardless()
         }
         // Screen-break activation is handled when first shown and by normal
         // AppKit click activation. Reordering an existing panel must not steal
         // focus from Quick Note or an editor.
         if mode != .screenBreak && NSApp.isActive { panels.first?.makeKeyAndOrderFront(nil) }
+    }
+
+    private var overlayLevel: NSWindow.Level {
+        // Keep any already-open quick note draft intact, but below the
+        // curfew. Regular breaks still allow Quick Note above the overlay.
+        NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + (mode == .curfew ? 3 : 1))
     }
 
     private func focusBreakPrompt() {

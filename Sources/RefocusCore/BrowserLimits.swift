@@ -122,6 +122,29 @@ public struct ClosedBrowserTab: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum BrowserUsagePolicy {
+    /// When exhausted, find when at least one second of budget returns,
+    /// assuming browsing stops now. Use the same rounding as enforcement.
+    public static func nextAvailableAt(
+        in sessions: [BrowserUsageSession], windowSeconds: TimeInterval, now: Date,
+        limitSeconds: Int, usedSeconds: Int, activeSessionID: UUID? = nil
+    ) -> Date? {
+        guard usedSeconds >= limitSeconds, limitSeconds > 0, windowSeconds > 0 else { return nil }
+        let stopped = sessions.map { session in
+            var copy = session
+            if copy.id == activeSessionID { copy.endedAt = now }
+            return copy
+        }
+        var low = 1
+        var high = Int(windowSeconds.rounded(.up))
+        while low < high {
+            let middle = (low + high) / 2
+            let future = now.addingTimeInterval(Double(middle))
+            let used = seconds(in: stopped, since: future.addingTimeInterval(-windowSeconds), through: future)
+            if used < limitSeconds { high = middle } else { low = middle + 1 }
+        }
+        return now.addingTimeInterval(Double(low))
+    }
+
     public static func remainingSeconds(
         limitSeconds: Int,
         reportedUsageSeconds: Int,

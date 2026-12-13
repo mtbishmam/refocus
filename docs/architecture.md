@@ -110,6 +110,27 @@ to whichever Space the user is currently viewing, independent of the
 dashboard window's last Space. Launch at login is user-controlled from
 Settings and is not enabled implicitly at startup.
 
+ReFocus Plus is an opt-in per-Mac setting. Its curfew overlay covers
+02:00–06:00 Asia/Dhaka, including when ReFocus opens at login or the Mac
+wakes during that interval. It never shuts the Mac down or overrides normal
+quit controls. Enabling Plus registers the existing ReFocus login item if
+possible; macOS approval may still be required.
+
+The first active visit to a matching entertainment site or activation of
+Stremio starts one six-hour wall-clock window from local SQLite. Midnight,
+sleep and app restarts do not extend it. The 02:00 curfew can shorten it and
+the allowance reopens at 06:00. After expiry, supported browsers' still-active
+matching tabs are closed and saved locally as they are encountered, not
+swept from background windows. All YouTube URLs and the bundled
+[Anime Streaming](https://everythingmoe.com/section/anime) and
+[Manga Reading](https://everythingmoe.com/section/manga) snapshot are covered;
+Settings accepts additional rules. The sandboxed app starts a one-shot
+background helper to quit only the verified Stremio bundle; the helper
+tries a normal quit before force quit. No privilege, separate login item,
+or workspace reads are involved. The menu-bar panel shows entertainment
+time when Plus is on and Website Limits remaining time and rolling cooldown
+regardless of the Plus setting. These timers are independent.
+
 [Workspace](workspace.md) is a built-in macOS feature available from the
 ReFocus menu and Settings. ReFocus owns the lifetime of its bundled, separately
 signed access component; there is no separate status item or login item.

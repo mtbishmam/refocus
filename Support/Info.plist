@@ -33,7 +33,7 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>ReFocus records while you hold your push-to-talk shortcut and transcribes the recording into an Obsidian voice note after you release it.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>ReFocus reads the active tab in Chrome, Brave, or Safari while you enable website limits, and closes only a matching active tab after its time limit is reached.</string>
+    <string>Website Limits and ReFocus Plus read the active tab in Chrome, Brave, or Safari and close only a matching active tab after its limit is reached.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

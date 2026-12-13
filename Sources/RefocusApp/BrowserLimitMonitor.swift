@@ -8,6 +8,10 @@ struct BrowserLimitMonitorState: Sendable {
     var message: String
     var closedTabs: [ClosedBrowserTab]
     var sampledAt: Date
+    var availableAt: Date?
+    var entertainmentStartedAt: Date?
+    var newEntertainmentDeadline: Date?
+    var entertainmentStatus: String?
 }
 
 private struct ActiveBrowserTab: Sendable {
@@ -83,10 +87,12 @@ private enum BrowserAppleEvents {
         tell application id "\(bundleID)"
           if (count of windows) = 0 then return "changed"
           set currentTab to \(tabExpression)
-          if (URL of currentTab) is \(expected) then
-            close currentTab
-            return "closed"
-          end if
+          considering case
+            if (URL of currentTab) is \(expected) then
+              close currentTab
+              return "closed"
+            end if
+          end considering
           return "changed"
         end tell
         """
@@ -122,10 +128,16 @@ actor BrowserLimitMonitor {
     private var settings = BrowserLimitSettings.default
     private var currentSession: BrowserUsageSession?
     private var lastHeartbeatAt: Date?
-    private var lastPublishedAt = Date.distantPast
-    private var lastPublishedSeconds = -1
     private var closedTabs: [ClosedBrowserTab] = []
     private var isPolling = false
+    private var entertainmentStartedAt: Date?
+    private var newEntertainmentDeadline: Date?
+    private var entertainmentStatus: String?
+    private var lastStremioRequest = Date.distantPast
+    private var isVerifyingStremioQuit = false
+    private var stremioIssue: String?
+    private var lastPollAt: Date?
+    private var browserRetry: [String: (at: Date, message: String)] = [:]
 
     init(
         worker: VaultWorker,
@@ -139,57 +151,112 @@ actor BrowserLimitMonitor {
         do {
             try await worker.prepareBrowserUsageTracking()
             closedTabs = try await worker.recentClosedBrowserTabs()
+            entertainmentStartedAt = try await worker.entertainmentStartedAt()
         } catch {
-            await publish(used: 0, domain: nil, message: "Browser limit storage is unavailable: \(error.localizedDescription)")
+            await publish(at: Date(), message: "Browser limit storage is unavailable: \(error.localizedDescription)")
         }
     }
 
     func configure(_ settings: BrowserLimitSettings) async {
         self.settings = settings
         if !settings.enabled { await endSession(at: Date()) }
-        lastPublishedSeconds = -1
-        await poll(frontmostBundleID: nil)
+        browserRetry.removeAll()
     }
 
-    func poll(frontmostBundleID: String?) async {
+    func poll(frontmostBundleID: String?, plusEnabled: Bool, entertainmentRules: BrowserLimitSettings) async {
         guard !isPolling else { return }
         isPolling = true
         defer { isPolling = false }
         let now = Date()
+        if let lastPollAt, now.timeIntervalSince(lastPollAt) > 8 {
+            await endSession(at: lastPollAt)
+        }
+        lastPollAt = now
 
-        guard settings.enabled, !settings.trackedDomains.isEmpty else {
-            await endSession(at: now)
-            await publish(used: 0, domain: nil, message: "Website limits are off; no browser URLs are being read.")
-            return
+        var tab: ActiveBrowserTab?
+        var errorMessage: String?
+        if settings.enabled || plusEnabled,
+           let bundleID = frontmostBundleID,
+           BrowserAppleEvents.supported[bundleID] != nil {
+            if let retry = browserRetry[bundleID], now < retry.at {
+                errorMessage = retry.message
+            } else {
+                do {
+                    tab = try BrowserAppleEvents.activeTab(bundleID: bundleID)
+                    browserRetry[bundleID] = nil
+                } catch {
+                    errorMessage = error.localizedDescription
+                    browserRetry[bundleID] = (now.addingTimeInterval(12), error.localizedDescription)
+                }
+            }
         }
 
-        guard let bundleID = frontmostBundleID,
-              BrowserAppleEvents.supported[bundleID] != nil else {
-            await endSession(at: now)
-            let usage = await usage(at: now, activeID: nil)
-            await publish(used: usage, domain: nil, message: "Watching the active tab in Chrome, Brave, or Safari; background browsers do not count.")
-            return
+        // Only act on a sample that still belongs to the frontmost app. In
+        // particular a permission dialog can outlive a browser activation.
+        let currentApp = await MainActor.run { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+        if currentApp != frontmostBundleID { tab = nil }
+        let entertainmentTab = tab.flatMap { entertainmentRules.trackedRule(for: $0.url) } != nil
+        let stremioIsActive = currentApp == RefocusPlusPolicy.stremioBundleID
+        let sampledAt = Date()
+        if plusEnabled {
+            if let errorMessage { entertainmentStatus = errorMessage }
+            if RefocusPlusPolicy.phase(at: sampledAt, startedAt: entertainmentStartedAt) == .ready,
+               entertainmentTab || stremioIsActive {
+                do {
+                    if let started = try await worker.startEntertainmentIfReady(at: sampledAt) {
+                        entertainmentStartedAt = started
+                        if case .entertainment(let end) = RefocusPlusPolicy.phase(at: sampledAt, startedAt: started) {
+                            newEntertainmentDeadline = end
+                        }
+                        entertainmentStatus = nil
+                    } else {
+                        entertainmentStartedAt = try await worker.entertainmentStartedAt()
+                    }
+                } catch {
+                    entertainmentStatus = "Could not save the entertainment timer: \(error.localizedDescription)"
+                }
+            }
+            let phase = RefocusPlusPolicy.phase(at: sampledAt, startedAt: entertainmentStartedAt)
+            switch phase {
+            case .finished, .curfew:
+                await closeStremioIfRunning(at: sampledAt)
+                if entertainmentTab, let tab {
+                    await endSession(at: sampledAt)
+                    do {
+                        if try await closeAndSave(tab, at: sampledAt) {
+                            entertainmentStatus = "Closed and saved a restricted entertainment tab."
+                        }
+                    } catch {
+                        entertainmentStatus = "Couldn't close the entertainment tab: \(error.localizedDescription)"
+                    }
+                    await publish(at: sampledAt, message: errorMessage)
+                    return
+                }
+            case .ready, .entertainment:
+                break
+            }
+        } else {
+            entertainmentStatus = nil
         }
 
-        let tab: ActiveBrowserTab?
-        do {
-            tab = try BrowserAppleEvents.activeTab(bundleID: bundleID)
-        } catch {
+        guard settings.enabled, let tab, let domain = settings.trackedRule(for: tab.url) else {
             await endSession(at: now)
-            let usage = await usage(at: now, activeID: nil)
-            await publish(used: usage, domain: nil, message: error.localizedDescription)
-            return
-        }
-
-        guard let tab, let domain = settings.trackedRule(for: tab.url) else {
-            await endSession(at: now)
-            let usage = await usage(at: now, activeID: nil)
-            await publish(used: usage, domain: nil, message: "\(usage.formattedDuration) of \(settings.minutesPerRollingHour):00 used this rolling hour across Chrome, Brave, and Safari.")
+            await publish(at: now, message: errorMessage)
             return
         }
 
         if currentSession?.host != tab.host || currentSession?.browserBundleID != tab.bundleID {
             await endSession(at: now)
+            do {
+                let budget = try await worker.browserUsageBudget(at: now, activeSessionID: nil, limitSeconds: settings.limitSeconds)
+                if budget.availableAt != nil {
+                    await enforceHourlyLimit(for: tab, domain: domain, at: now, budget: budget)
+                    return
+                }
+            } catch {
+                await publish(at: now, message: "Could not read local browser usage: \(error.localizedDescription)")
+                return
+            }
             let session = BrowserUsageSession(
                 host: tab.host, browserBundleID: tab.bundleID, browserName: tab.browserName,
                 startedAt: now, lastSeenAt: now
@@ -199,7 +266,7 @@ actor BrowserLimitMonitor {
                 currentSession = session
                 lastHeartbeatAt = now
             } catch {
-                await publish(used: 0, domain: domain, message: "Could not save local browser usage: \(error.localizedDescription)")
+                await publish(at: now, message: "Could not save local browser usage: \(error.localizedDescription)")
                 return
             }
         }
@@ -211,56 +278,82 @@ actor BrowserLimitMonitor {
                 currentSession?.lastSeenAt = now
                 self.lastHeartbeatAt = now
             } catch {
-                await publish(used: 0, domain: domain, message: "Could not update local browser usage: \(error.localizedDescription)")
+                await publish(at: now, message: "Could not update local browser usage: \(error.localizedDescription)")
                 return
             }
         }
 
-        let used = await usage(at: now, activeID: session.id)
-        if used >= settings.limitSeconds {
-            do {
-                let closedTab = ClosedBrowserTab(
-                    url: tab.url, title: tab.title, browserBundleID: tab.bundleID,
-                    browserName: tab.browserName, closedAt: now
-                )
-                // Persist the exact URL before attempting closure so a full
-                // disk or app exit cannot lose the link after the tab closes.
-                try await worker.saveClosedBrowserTab(closedTab)
-                let closed: Bool
-                do {
-                    closed = try BrowserAppleEvents.closeActiveTab(bundleID: tab.bundleID, expectedURL: tab.url)
-                } catch {
-                    try? await worker.removeClosedBrowserTab(id: closedTab.id)
-                    throw error
-                }
-                guard closed else {
-                    try? await worker.removeClosedBrowserTab(id: closedTab.id)
-                    await publish(used: used, domain: domain, message: "The active tab changed before ReFocus could close it. No other tab was closed.")
-                    return
-                }
-                closedTabs = (try? await worker.recentClosedBrowserTabs()) ?? ([closedTab] + closedTabs)
-                await endSession(at: now)
-                await publish(used: used, domain: domain, message: "Hourly limit reached. Closed and saved the active \(domain) tab from \(tab.browserName).")
-                return
-            } catch {
-                await publish(used: used, domain: domain, message: "Limit reached, but ReFocus couldn't close this tab: \(error.localizedDescription)")
-                return
-            }
+        let budget: (used: Int, availableAt: Date?)
+        do {
+            budget = try await worker.browserUsageBudget(at: now, activeSessionID: session.id, limitSeconds: settings.limitSeconds)
+        } catch {
+            await publish(at: now, message: "Could not read local browser usage: \(error.localizedDescription)")
+            return
         }
-
-        let shouldPublish = now.timeIntervalSince(lastPublishedAt) >= 5 || used != lastPublishedSeconds
-        if shouldPublish {
-            await publish(
-                used: used, domain: domain,
-                message: "\(used.formattedDuration) of \(settings.minutesPerRollingHour):00 used this rolling hour (\(domain) · \(tab.browserName))."
-            )
+        if budget.used >= settings.limitSeconds {
+            // Stop counting once the budget is exhausted, even if the tab
+            // changed or couldn't close. A retry must not extend cooldown.
+            await endSession(at: now)
+            await enforceHourlyLimit(for: tab, domain: domain, at: now, budget: budget)
+        } else {
+            await publish(at: now, domain: domain, budget: budget)
         }
     }
 
-    private func usage(at now: Date, activeID: UUID?) async -> Int {
-        (try? await worker.browserUsageSeconds(
-            inLast: 3_600, at: now, activeSessionID: activeID
-        )) ?? 0
+    private func enforceHourlyLimit(
+        for tab: ActiveBrowserTab, domain: String, at now: Date, budget: (used: Int, availableAt: Date?)
+    ) async {
+        do {
+            let closed = try await closeAndSave(tab, at: now)
+            await publish(at: now, budget: budget, message: closed
+                ? "Hourly limit reached. Closed and saved the active \(domain) tab from \(tab.browserName)."
+                : "The active tab changed before ReFocus could close it. No other tab was closed.")
+        } catch {
+            await publish(at: now, budget: budget, message: "Limit reached, but ReFocus couldn't close this tab: \(error.localizedDescription)")
+        }
+    }
+
+    private func closeAndSave(_ tab: ActiveBrowserTab, at now: Date) async throws -> Bool {
+        let receipt = ClosedBrowserTab(
+            url: tab.url, title: tab.title, browserBundleID: tab.bundleID,
+            browserName: tab.browserName, closedAt: now
+        )
+        try await worker.saveClosedBrowserTab(receipt)
+        do {
+            let isStillFrontmost = await MainActor.run {
+                NSWorkspace.shared.frontmostApplication?.bundleIdentifier == tab.bundleID
+            }
+            if isStillFrontmost, try BrowserAppleEvents.closeActiveTab(bundleID: tab.bundleID, expectedURL: tab.url) {
+                closedTabs = (try? await worker.recentClosedBrowserTabs()) ?? ([receipt] + closedTabs)
+                return true
+            }
+        } catch {
+            try? await worker.removeClosedBrowserTab(id: receipt.id)
+            throw error
+        }
+        try await worker.removeClosedBrowserTab(id: receipt.id)
+        return false
+    }
+
+    private func closeStremioIfRunning(at now: Date) async {
+        guard !isVerifyingStremioQuit, now.timeIntervalSince(lastStremioRequest) >= 15 else { return }
+        let targets = await MainActor.run {
+            NSRunningApplication.runningApplications(withBundleIdentifier: RefocusPlusPolicy.stremioBundleID)
+        }
+        guard !targets.isEmpty else { stremioIssue = nil; return }
+        lastStremioRequest = now
+        do {
+            try await EntertainmentEnforcer.requestStremioQuit()
+            isVerifyingStremioQuit = true
+            Task {
+                try? await Task.sleep(for: .seconds(6))
+                let stillRunning = await MainActor.run { targets.contains { !$0.isTerminated } }
+                stremioIssue = stillRunning ? "Stremio did not quit; ReFocus will retry." : nil
+                isVerifyingStremioQuit = false
+            }
+        } catch {
+            stremioIssue = "Couldn't quit Stremio: \(error.localizedDescription)"
+        }
     }
 
     private func endSession(at date: Date) async {
@@ -270,12 +363,34 @@ actor BrowserLimitMonitor {
         lastHeartbeatAt = nil
     }
 
-    private func publish(used: Int, domain: String?, message: String) async {
-        lastPublishedAt = Date()
-        lastPublishedSeconds = used
+    private func publish(
+        at now: Date, domain: String? = nil,
+        budget suppliedBudget: (used: Int, availableAt: Date?)? = nil, message: String? = nil
+    ) async {
+        let budget: (used: Int, availableAt: Date?)
+        var message = message
+        if !settings.enabled {
+            budget = (0, nil)
+        } else if let suppliedBudget {
+            budget = suppliedBudget
+        } else {
+            do {
+                budget = try await worker.browserUsageBudget(at: now, activeSessionID: nil, limitSeconds: settings.limitSeconds)
+            } catch {
+                budget = (0, nil)
+                message = "Could not read local browser usage: \(error.localizedDescription)"
+            }
+        }
+        let event = newEntertainmentDeadline
+        newEntertainmentDeadline = nil
         await onState(BrowserLimitMonitorState(
-            usedSeconds: used, activeDomain: domain, message: message,
-            closedTabs: closedTabs, sampledAt: lastPublishedAt
+            usedSeconds: budget.used, activeDomain: domain,
+            message: message ?? (settings.enabled
+                ? "\(budget.used.formattedDuration) of \(settings.minutesPerRollingHour):00 used this rolling hour."
+                : "Hourly website limits are off."),
+            closedTabs: closedTabs, sampledAt: now, availableAt: budget.availableAt,
+            entertainmentStartedAt: entertainmentStartedAt, newEntertainmentDeadline: event,
+            entertainmentStatus: stremioIssue ?? entertainmentStatus
         ))
     }
 }

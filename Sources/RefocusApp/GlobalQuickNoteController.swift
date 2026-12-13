@@ -88,6 +88,7 @@ final class GlobalQuickNoteController: NSObject, NSTextFieldDelegate {
     }
 
     private func show() {
+        guard !model.isCurfewActive else { return }
         guard let panel else { return }
         position(panel)
         panel.orderFrontRegardless()

@@ -203,6 +203,7 @@ final class GlobalVoiceRecordingController: NSObject {
     }
 
     private func shortcutPressed() {
+        guard !model.isCurfewActive else { return }
         guard !keyIsDown else { return }
         keyIsDown = true
         permissionRequestGeneration += 1
