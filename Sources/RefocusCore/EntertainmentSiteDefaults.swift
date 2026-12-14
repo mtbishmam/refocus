@@ -1,147 +1,23 @@
 import Foundation
 
 public enum EntertainmentSiteDefaults {
-    // EverythingMoe Anime Streaming and Manga Reading category pages and
-    // their listed mirrors. Snapshot as of 2026-12-13, no runtime lookup.
-    // General-purpose app stores and source hosts are not blanket-blocked.
+    /// A deliberately small, offline set for the services the user actually uses.
+    /// Stremio is an app trigger and is matched by its verified bundle ID in the app layer.
     public static let rules = BrowserLimitSettings.normalizedDomains(
-        """
-        1manga.co 2dhive.com 4animo.xyz 9anime.br
-        9anime.org.lv 9anime.org.ua 9animez.org 9animstv.to
-        9aniwatch.to 9ime.live all-wish.me allmanga.to
-        ani.lol ani.nz ani.pm ani.vg
-        anibd.app aniblue.site anichan.to anichi.cz
-        anicine.live aniclipse.com aniclover.cc anicore.tv
-        anidap.lol anidoor.me anidream.to aniflix.uno
-        anify.to anigato.lol anighar.cloud anigum.com
-        anihosts.xyz anihq.cc anihq.org anihq.to
-        anikage.cc anikairo.sbs anikoto.cx anikoto.site
-        anikototv.bz anikototv.to anikura.club anilast.xyz
-        anilet.fi anilight.live animahd.com anime-dunya.com
-        anime-loads.org anime-update.com anime-world.app anime-world.cc
-        anime-world.co anime-world.to anime.kaizoku.site anime.nexus
-        anime.streamxtv.tech anime.uniquestream.net animealpha.cc animedefenders.me
-        animedekho.app animedekho.co animedekho.com animedekho.net
-        animedekho.tv animedex.fun animedub.app animeflixer.com
-        animegers.com animegg.org animego.net animeheaven.me
-        animehunter.to animei.space animejoker.com animekai.be
-        animekai.ro animekizz.live animenana.com animenexus.tv
-        animenosub.to animeonsen.xyz animepahe.com animepahe.ng
-        animepahe.org animepahe.pw animepahe.ru animepahe.si
-        animepahe.ws animepahetv.to animeparadise.moe animerealm.in
-        animesaga.net animesalt.cx animesilo.cc animesogo.to
-        animesuge.com.in animetake.tv animetaku.site animetsu.site
-        animetvplus.com animetvplus.site animetvplus.xyz animeuwutv.com
-        animevyre.net animex.one animeya.cc animeyee.lol
-        animeyubi.com animixplay.best animixplay.fun animixplay.tube
-        animotv.ru animotvslash.nl animotvslash.org animotvslash.ru
-        animotvslash.to animoye.com anipm.pk anipub.xyz
-        anirex.to anisakura.xyz anisnatch.ru anisnatch.site
-        anisnatch.to anisnatch.top anistream.one anisuge.tv
-        anitaku.com.co anivault.lol anivault.tv aniverse.sbs
-        aniversehd.sbs aniwatch.cx aniwatch.fit aniwatch.su
-        aniwatchtv.com.ro aniwatchtv.ws aniwatchx.to aniwave.at
-        aniwave.com.es aniwave.com.se aniwave.fr aniwave.gr
-        aniwoo.pw aniworld.domains aniworld.to anixeo.tv
-        anixo.cfd anixo.live anixo.online anixtv.me
-        aniyan.to anizen.tr anizone.to anv.to
-        app.ninekon.com aquamanga.io aquareader.org atsu.moe
-        av1encodes.com av1please.com babastream.top babyanime.top
-        baozimh.com baozimh.org bato1.com batoto18.com
-        bbato.com berripix.com bettermelon.ru bilibili.com
-        bilibili.tv bookwalker.com bookwalker.jp boxmanhwa.com
-        bzmh.org chapmanganato.com chikari.moe cihuynime.net
-        clanmanhwa.com comic.pixiv.net comick.art comick.live
-        comickz.co.uk comico.moe comics.inkr.com comik.to
-        comix.li comix.st comix.to comix.ws
-        comizy.io coolmic.me cove-ani.online crunchyroll.com
-        cubari.moe danke.moe danmeinovel.com databasegdriveplayer.co
-        demonicscans.org dragonroll.to dream-manga.com dynasty-scans.com
-        enma.lol fanfox.net fanime.tv fanyme.net
-        flixeo.tv flixneox.ch freemanga.org freemanhua.org
-        godamh.com godamh.org gogoanime.by gogoanime.ovh
-        gogoanime.ru.com gogoanimes.cv gogoanimes.me.uk gogoanimez.to
-        gojolive.site gotaku.ch gotaku.li gotaku.to
-        hachiraw.win hachirumi.com harimanga.co.uk harimanga.vip
-        hianime.at hianime.de.com hianime.fm hianime.help
-        hianime.ing hianimes.cz hianimes.se hianimetv.su
-        hianimez.org hidive.com hinatatv.site hindianimeverse.org
-        hulu.com hypeanime.com igotaku.to itachi.tv
-        itasha.live jestful.net jjba.lol jmanga.org
-        jpbookstore.com just4anime.live just4anime.online justanime.fun
-        justanime.site justanime.to justmanga.cc kaa.lt
-        kaa.mx kaa.rs kaa.to kaas.ro
-        kaas.to kadar.lol kakamanga.com kaorii.app
-        kartoons.to katamanga.com kawaiianime.cc kayoanimetv.com
-        kickass-anime.ro kickass-anime.ru kickassanime.cx kickassanime.mx
-        kickassanimes.ru kimoitv.com kissanime.ba kissanime.com.cv
-        kisskh.co kisskh.is klmanga.talk klto9.com
-        klz9.com kmanga.kodansha.com kobo.com/en/ebooks/manga koianime.lol
-        komix.to kooanime.lol kotoplay.to kototv.to
-        kunmanga.co.uk kuroanime.lol kuroko.cc kyren.moe
-        lgbtoon.com likemanga.co.uk likemanga.in likemanga.ink
-        likemanga.vip lilymanga.net linkmanga.com lunaranime.ru
-        lunarindex.lol lunarx.lol lunarx.to m.manganelo.com
-        manga-bay.biz manga-bay.org manga-doom.com manga.guru
-        manga1000.top manga1001.xyz manga4life.com mangaball.com
-        mangaball.net mangabat.com mangabats.com mangaberri.com
-        mangabuddy.com mangabuddy.me mangabuddy1.co.uk mangacherri.com
-        mangacloud.org mangacute.com mangade.io mangadex.org
-        mangadot.net mangadot.to mangafab.com mangafire.to mangavyvy.com
-        mangaforest.me mangafox.fun mangafox.la mangafreak.me
-        mangago.me mangago.zone mangagoku.com mangagun.net
-        mangahaven.net mangahere.cc mangahere.onl mangahome.com
-        mangahub.io mangairo.com mangak.io mangakakalot.com
-        mangakakalot.fun mangakakalot.gg mangakakalove.com mangakatana.com
-        mangakawaii.fr mangakawaii.io mangakoma.net mangalegend.com
-        mangamad.com mangamikan.com mangamillion.shueisha.co.jp mangamirai.com
-        mangamirror.com mangamob.com mangamonk.com manganami.com
-        manganato.com manganato.gg manganel.me manganow.to
-        mangaonline.fun mangapill.com mangaplaza.com mangaplus.shueisha.co.jp
-        mangapuma.com mangaraw.best mangaraw.org mangaraw4u.com
-        mangaread.org mangareader.site mangasaga.com mangascroll.app
-        mangasee123.com mangastash.org mangasushi.org mangataro.org
-        mangatoday.fun mangatown.com mangaxo.com mangaxyz.com
-        mangayy.org manhuabuddy.com manhuahot.com manhuaplus.com
-        manhuaplus.top manhuascans.org manhuatube.com manhwaclan.co.uk
-        manhwanex.com manhwatube.com meguanime.com meguanime.net
-        meguanime.org mgeko.cc mgread.io miruro.bz
-        miruro.com miruro.cx miruro.online miruro.ro
-        miruro.su miruro.to miruro.tv mkissa.to
-        mmani.com mn4u.net moetaku.online multishows.fun
-        mycomix.info nanime.pro natomanga.com natumanga.com
-        nav.telltome.net nekowatch.xyz nelomanga.com nelomanga.net
-        nestzone.site netflix.com nicomanga.com nihonkuni.com
-        novelkin.com oceanveil.net omoi.com onemanga.info
-        onisaga.com oriyami.com otaku-streamers.com otakuoasis.online
-        otakutsu.cc pahenime.com pimpanime.nl piratexplay.cc
-        projectjust.xyz rakumi.net ramenflix.com rareanimes.mov
-        raw.senmanga.com raw1001.net rawdevart.art rawfree.me
-        rawinu.com rawjp.co rawkuma.net rawlazy.io
-        rawlazy.rs rawotaku.com rawsakura.org rawuwu.com
-        rawuwu.net readfreemanga.net readfreemanhwa.com readmanga.cc
-        readmanhua.org readmanhwa.top readmanhwas.com reanime.bz
-        reanime.cz reanime.to reanime.wtf reimanga.com
-        reimanga.net reindex.to retrocrush.tv roliascan.com
-        saiyanmanga.com sakusaku.to sankanime.web.id senpaiflix.fun
-        shinora.fun shonen.to shonenmangaz.com silentquill.net
-        spoilerplus.sc spoilerplus.tv streamex.sh swarm.ws
-        syosetu.ro tenzora.top theanimeworld.in todaymanga.com
-        toonanimetv.com tooniboy.com toonkotsu.com toono.in
-        toonplay.in toonstream.dad toonx.to toonz.to
-        truemanga.com twbzmg.com ume.to vumeto.com
-        vumeto.live watchanime.io watchanimeworld.in watchanimeworld.one
-        watchanimez.me watchcartoononline.cc wco.tv wcoanimedub.tv
-        wcoanimesub.tv wcoflix.tv wcoforever.tv wcofun.net
-        wcostatus.com wcostream.tv webnex.cc weebcentral.com
-        weebtube.cc weloma.art whiteanime.cc xanime.app
-        xanime.me xbato.co.uk xbato.online xbato.site
-        xcomic.me xcomic.net yaoi.me yaoiscan.com
-        yenime.net yoanime.me yomi.to yomimanga.com
-        yona.to youtu.be youtube-nocookie.com youtube.com
-        ytube.site yumesta.cc yumezone.live zangetsu.cc
-        zanix.tr zanora.lol zanora.xyz zazamanga.com
-        zeroscann.com zinmanga.net zokoanime.video
-        """.split(whereSeparator: \.isWhitespace).map(String.init)
+        [
+            // MangaFire
+            "mangafire.to",
+            // Re:Anime and its known mirrors
+            "reanime.bz", "reanime.cz", "reanime.to", "reanime.wtf",
+            // AniKoto and its known mirrors
+            "anikoto.cx", "anikoto.site", "anikototv.bz", "anikototv.to",
+            // AnimePahe and its known mirrors
+            "animepahe.com", "animepahe.ng", "animepahe.org", "animepahe.pw",
+            "animepahe.ru", "animepahe.si", "animepahe.ws", "animepahetv.to",
+            // AnimeKai
+            "animekai.be",
+            // General YouTube (not only Shorts)
+            "youtube.com", "youtu.be", "youtube-nocookie.com"
+        ]
     )
 }

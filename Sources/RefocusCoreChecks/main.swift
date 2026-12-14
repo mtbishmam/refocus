@@ -1913,15 +1913,18 @@ do {
         try expect(deniedCurfew == nil && first == start && persisted == start, "Session did not persist or began during curfew")
         try expect(deniedActive == nil && deniedExpired == nil && next == reset, "Session restarted before reset")
     }
-    try check("Entertainment rules include full YouTube, MangaFire and the imported catalog without general site spillover") {
+    try check("Entertainment rules stay compact and cover the configured sites without unrelated sites") {
         let sites = BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules)
-        try expect(sites.trackedDomains.count >= 500, "Expected the bundled category snapshot")
+        try expect(sites.trackedDomains.count == 21, "Expected only the selected services and their known mirrors")
         for url in ["https://www.youtube.com/watch?v=123", "https://m.youtube.com/shorts/123",
-                    "https://youtu.be/123", "https://mangafire.to/read/abc", "https://mangavyvy.com/"] {
+                    "https://youtu.be/123", "https://mangafire.to/read/abc",
+                    "https://reanime.to/watch/abc", "https://anikoto.cx/watch/abc",
+                    "https://animepahe.com/anime/abc", "https://animekai.be/watch/abc"] {
             try expect(sites.trackedRule(for: url) != nil, "Missing entertainment target \(url)")
         }
         for url in ["https://github.com", "https://google.com", "https://kobo.com/en/ebooks/history",
-                    "https://youtube.com.example.com/watch", "https://docs.google.com"] {
+                    "https://youtube.com.example.com/watch", "https://docs.google.com",
+                    "https://hianime.to/watch/abc", "https://mangavyvy.com/"] {
             try expect(sites.trackedRule(for: url) == nil, "Unrelated URL matched \(url)")
         }
     }

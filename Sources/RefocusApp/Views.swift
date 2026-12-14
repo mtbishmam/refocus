@@ -3063,7 +3063,12 @@ struct SettingsView: View {
                 }
                 Text("The first use of a matching active tab or Stremio starts one six-hour window (or until curfew, if earlier). Afterward, matching active tabs are closed and saved and Stremio is quit until 6:00 AM. Browser control needs macOS Automation permission.")
                     .font(.caption).foregroundStyle(.secondary)
-                LabeledContent("Entertainment site rules", value: "\(model.entertainmentRuleCount)")
+                LabeledContent("Tracked sites", value: "\(model.entertainmentRuleCount) rules")
+                Text(model.entertainmentRuleSummary)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                LabeledContent("Tracked app", value: "Stremio · com.westbridge.stremio5-mac")
                 HStack {
                     TextField("Additional sites or paths", text: $entertainmentSitesDraft)
                         .textFieldStyle(.roundedBorder)

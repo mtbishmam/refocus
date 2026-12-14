@@ -115,6 +115,7 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var entertainmentRuleCount = AppModel.loadEntertainmentRules().trackedDomains.count
     private var entertainmentRules = AppModel.loadEntertainmentRules()
+    var entertainmentRuleSummary: String { entertainmentRules.trackedDomains.joined(separator: ", ") }
     private let entertainmentNotice = EntertainmentNotice()
     var voiceShortcutChangeHandler: ((VoiceShortcutPreset) -> Void)?
     private var pendingVoiceRecording: (id: String, url: URL, recordedAt: Date)?

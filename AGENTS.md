@@ -235,8 +235,11 @@ The day is independently planned and snapshotted in four super-blocks:
   six-hour wall-clock session, limited by the next curfew. After it ends, matching
   active tabs are closed and saved, and Stremio is quit, until 06:00. Browser
   control remains active-tab-only, with explicit opt-in and macOS Automation.
-  Session and preferences remain local and do not sync. The bundled list accepts
-  user additions and is an offline snapshot, not a live crawler.
+  Session and preferences remain local and do not sync. The compact bundled
+  site list covers MangaFire, Re:Anime, AniKoto, AnimePahe, AnimeKai.be, and all
+  YouTube URLs; Stremio is tracked separately by its app bundle ID. Settings
+  displays the effective site rules and Stremio identifier and accepts user
+  additions. The list is static and does not crawl the web.
 - The unprivileged, one-shot bundled Plus enforcer can quit only the verified
   Stremio bundle ID. It does not interact with Workspace, use administrator access
   or install a login item. Main ReFocus remains sandboxed.

@@ -121,10 +121,10 @@ Stremio starts one six-hour wall-clock window from local SQLite. Midnight,
 sleep and app restarts do not extend it. The 02:00 curfew can shorten it and
 the allowance reopens at 06:00. After expiry, supported browsers' still-active
 matching tabs are closed and saved locally as they are encountered, not
-swept from background windows. All YouTube URLs and the bundled
-[Anime Streaming](https://everythingmoe.com/section/anime) and
-[Manga Reading](https://everythingmoe.com/section/manga) snapshot are covered;
-Settings accepts additional rules. The sandboxed app starts a one-shot
+swept from background windows. All YouTube URLs and the compact bundled list
+for MangaFire, Re:Anime, AniKoto, AnimePahe, and AnimeKai.be are covered;
+Stremio is tracked separately by its verified app bundle ID. Settings displays
+the effective site rules and accepts additional rules. The sandboxed app starts a one-shot
 background helper to quit only the verified Stremio bundle; the helper
 tries a normal quit before force quit. No privilege, separate login item,
 or workspace reads are involved. The menu-bar panel shows entertainment
