@@ -1,0 +1,77 @@
+name: macOS release
+
+on:
+  push:
+    tags:
+      - 'macos-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build and check (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    env:
+      REFOCUS_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - name: Run core checks
+        run: swift run RefocusCoreChecks
+      - name: Package and verify the Mac app
+        run: |
+          set -euo pipefail
+          scripts/package-app.sh
+          app=".build/release/ReFocus.app"
+          dist="${RUNNER_TEMP}/refocus-dist"
+          archive="ReFocus-macOS-${REFOCUS_ARCH}.zip"
+          test "$(lipo -archs "$app/Contents/MacOS/ReFocus")" = "$REFOCUS_ARCH"
+          mkdir -p "$dist"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$dist/$archive"
+          verify_dir="$(mktemp -d)"
+          ditto -x -k "$dist/$archive" "$verify_dir"
+          codesign --verify --deep --strict "$verify_dir/ReFocus.app"
+          (cd "$dist" && shasum -a 256 "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: refocus-${{ matrix.arch }}
+          path: ${{ runner.temp }}/refocus-dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: refocus-*
+          path: dist
+          merge-multiple: true
+      - name: Publish verified ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 -c ReFocus-macOS-arm64.zip.sha256 ReFocus-macOS-x86_64.zip.sha256)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "ReFocus for macOS — ${GITHUB_REF_NAME#macos-}" \
+            --notes "Choose arm64 for Apple silicon (Apple M-series) or x86_64 for Intel. Requires macOS 15 or later. Unzip, quit any running ReFocus, and drag ReFocus.app to Applications. These builds are ad-hoc signed, not notarized. ReFocus Plus defaults off and must be enabled separately on each Mac."

@@ -105,6 +105,28 @@ from ReFocus Settings or the ReFocus menu to restore selected window layouts.
 Obsidian, Notion and Codex are included by default. Snapshots and profiles
 stay on this Mac. The guide covers permissions, restart setup and compatibility.
 
+## Install on a Mac
+
+Open [ReFocus Releases](https://github.com/mtbishmam/refocus/releases/latest).
+Download `ReFocus-macOS-arm64.zip` for an Apple silicon Mac or
+`ReFocus-macOS-x86_64.zip` for an Intel Mac. The app requires macOS 15 or
+later. Extract the ZIP, quit any running copy of ReFocus, move `ReFocus.app`
+to Applications, and open it there. No Mac restart is needed. The app
+includes the Workspace and ReFocus Plus helpers.
+
+The release is ad-hoc signed, not notarized. If macOS won't open the download,
+follow [Apple's guidance](https://support.apple.com/en-us/102445) for apps
+from a trusted source, or build the release tag locally using the commands
+below. Use the published `.sha256` file to check the ZIP before opening it.
+
+On the entertainment Mac only, go to **Settings → ReFocus Plus** and turn
+it on. Check **Startup → Launch ReFocus when I log in** and confirm the login
+item in macOS if prompted. Allow Automation for the browser you want
+ReFocus to enforce limits in. Enable **Website limits** separately if you
+want the five-minute rolling Shorts/social budget. Click the ReFocus
+menu-bar icon to check the timers. Preferences and entertainment sessions
+are local to each Mac.
+
 ## Build and verify
 
 ```sh
