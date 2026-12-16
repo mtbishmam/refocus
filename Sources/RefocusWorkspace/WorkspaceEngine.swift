@@ -7,13 +7,12 @@ struct WorkspaceOptions: Codable, Equatable {
     var excludedTitles = ""
     var automatic = false
     var restoreAtRestart = false
-    var changeCapture = true
     var experimentalSpaces = true
     var reopenDocuments = false
     var browser = false
     var shortcuts = false
     var diagnostics = false
-    var interval = 60
+    var interval = WorkspacePolicy.defaultCaptureInterval
     var delay = 20
     var retention = 12
 
@@ -135,11 +134,18 @@ actor WorkspaceEngine {
                 return WindowAccess.windows(pid: pid, displays: displays, topology: topology, inventory: inventory)?
                     .filter { options.includes($0.state) }
             }
+            let destinations = Dictionary(uniqueKeysWithValues: permittedWindows.enumerated().compactMap { index, window in
+                WorkspacePolicy.desktopDestination(for: window, saved: snapshot.spaces, current: spaces, sameBoot: sameBoot)
+                    .map { (index, $0) }
+            })
+            func match(_ live: [WindowAccess.Window]) -> [Int: Int] {
+                WorkspacePolicy.windowMatches(permittedWindows, live.map(\.state), sameProcess: sameProcess,
+                                              destinations: destinations)
+            }
             var live: [WindowAccess.Window] = []
             for attempt in 0..<7 {
                 live = discover() ?? []
-                if WorkspacePolicy.windowMatches(permittedWindows, live.map(\.state), sameProcess: sameProcess).count == permittedWindows.count
-                    || attempt == 6 { break }
+                if match(live).count == permittedWindows.count || attempt == 6 { break }
                 try? await Task.sleep(for: .milliseconds(700))
             }
             if options.reopenDocuments {
@@ -156,12 +162,18 @@ actor WorkspaceEngine {
                     live = discover() ?? live
                 }
             }
-            let matches = WorkspacePolicy.windowMatches(permittedWindows, live.map(\.state), sameProcess: sameProcess)
-            for (index, savedWindow) in permittedWindows.enumerated() {
-                guard let j = matches[index] else {
-                    result.issues.append("\(id): a window did not reopen or could not be matched safely.")
-                    continue
+            let matches = match(live)
+            if matches.count < permittedWindows.count {
+                let missing = permittedWindows.count - matches.count
+                let appName = app.localizedName ?? id
+                if live.count < permittedWindows.count {
+                    result.issues.append("\(appName): found \(live.count) of \(permittedWindows.count) saved windows; \(missing) could not be restored. Open the missing windows in \(appName) and retry.")
+                } else {
+                    result.issues.append("\(appName): couldn’t identify \(missing) of \(permittedWindows.count) saved windows. ReFocus left the unmatched windows where they were.")
                 }
+            }
+            for (index, savedWindow) in permittedWindows.enumerated() {
+                guard let j = matches[index] else { continue }
                 var window = live[j]
                 let savedStateKnown = savedWindow.desktopMetadataOnly != true
                 if window.state.fullscreen && !savedWindow.fullscreen {
@@ -181,7 +193,7 @@ actor WorkspaceEngine {
                     let frame = WorkspacePolicy.destinationFrame(for: savedWindow, previous: snapshot.displays, current: displays)
                     let framed: Bool
                     if options.experimentalSpaces && savedWindow.spaces.count == 1 && !savedWindow.fullscreen {
-                        if let target = WorkspacePolicy.desktopDestination(for: savedWindow, saved: snapshot.spaces, current: spaces, sameBoot: sameBoot) {
+                        if let target = destinations[index] {
                             if let windowID = window.state.systemID {
                                 if let current = await restoreGeometry(window, pid: pid, frame: frame, target: target, displays: displays) {
                                     window = current

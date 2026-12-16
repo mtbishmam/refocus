@@ -2,22 +2,27 @@ import Foundation
 
 public struct BrowserLimitSettings: Codable, Equatable, Sendable {
     public var enabled: Bool
-    public var minutesPerRollingHour: Int
+    public var minutesPerHour: Int
     public var trackedDomains: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, trackedDomains
+        case minutesPerHour = "minutesPerRollingHour" // Preserve existing settings.
+    }
 
     public init(
         enabled: Bool = false,
-        minutesPerRollingHour: Int = 5,
+        minutesPerHour: Int = 5,
         trackedDomains: [String] = ["facebook.com", "instagram.com", "youtube.com/shorts"]
     ) {
         self.enabled = enabled
-        self.minutesPerRollingHour = min(60, max(1, minutesPerRollingHour))
+        self.minutesPerHour = min(60, max(1, minutesPerHour))
         self.trackedDomains = Self.normalizedDomains(trackedDomains)
     }
 
     public static let `default` = BrowserLimitSettings()
 
-    public var limitSeconds: Int { minutesPerRollingHour * 60 }
+    public var limitSeconds: Int { minutesPerHour * 60 }
 
     public static func normalizedDomains(_ domains: [String]) -> [String] {
         var seen: Set<String> = []
@@ -121,28 +126,52 @@ public struct ClosedBrowserTab: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// One opportunity per exhausted budget, not one per matching tab. Keep the
+/// deadline when the user leaves the browser so switching tabs cannot renew it.
+public struct BrowserExtensionPrompt: Sendable {
+    public enum Decision: Equatable, Sendable {
+        case offer(until: Date)
+        case close
+    }
+
+    private var deadline: Date?
+
+    public init() {}
+
+    public mutating func reset() { deadline = nil }
+
+    public mutating func decision(at now: Date, extensionsRemaining: Int, resetAt: Date = .distantFuture) -> Decision {
+        guard extensionsRemaining > 0 else { return .close }
+        let deadline = min(self.deadline ?? now.addingTimeInterval(15), resetAt)
+        self.deadline = deadline
+        return now < deadline ? .offer(until: deadline) : .close
+    }
+
+    public func canAccept(until offeredDeadline: Date, at now: Date) -> Bool {
+        deadline == offeredDeadline && now < offeredDeadline
+    }
+}
+
+public struct BrowserUsageBudget: Sendable {
+    public var used: Int
+    public var availableAt: Date?
+    public var limitSeconds: Int
+    public var extensionsRemaining: Int
+
+    public init(used: Int = 0, availableAt: Date? = nil, limitSeconds: Int = 0, extensionsRemaining: Int = 0) {
+        self.used = used
+        self.availableAt = availableAt
+        self.limitSeconds = limitSeconds
+        self.extensionsRemaining = extensionsRemaining
+    }
+}
+
 public enum BrowserUsagePolicy {
-    /// When exhausted, find when at least one second of budget returns,
-    /// assuming browsing stops now. Use the same rounding as enforcement.
-    public static func nextAvailableAt(
-        in sessions: [BrowserUsageSession], windowSeconds: TimeInterval, now: Date,
-        limitSeconds: Int, usedSeconds: Int, activeSessionID: UUID? = nil
-    ) -> Date? {
-        guard usedSeconds >= limitSeconds, limitSeconds > 0, windowSeconds > 0 else { return nil }
-        let stopped = sessions.map { session in
-            var copy = session
-            if copy.id == activeSessionID { copy.endedAt = now }
-            return copy
-        }
-        var low = 1
-        var high = Int(windowSeconds.rounded(.up))
-        while low < high {
-            let middle = (low + high) / 2
-            let future = now.addingTimeInterval(Double(middle))
-            let used = seconds(in: stopped, since: future.addingTimeInterval(-windowSeconds), through: future)
-            if used < limitSeconds { high = middle } else { low = middle + 1 }
-        }
-        return now.addingTimeInterval(Double(low))
+    public static let extensionSeconds = 5 * 60
+    public static let maximumExtensions = 3
+
+    public static func hour(containing date: Date) -> DateInterval {
+        WallClock.dhakaCalendar().dateInterval(of: .hour, for: date)!
     }
 
     public static func remainingSeconds(

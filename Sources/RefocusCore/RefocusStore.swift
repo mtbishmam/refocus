@@ -171,7 +171,7 @@ public final class RefocusStore: @unchecked Sendable {
         }
         var normalized = BrowserLimitSettings(
             enabled: settings.enabled,
-            minutesPerRollingHour: settings.minutesPerRollingHour,
+            minutesPerHour: settings.minutesPerHour,
             trackedDomains: settings.trackedDomains
         )
         if try scalar("SELECT value FROM meta WHERE key = 'browser_limit_path_rules_migrated_v1'") != "1" {
@@ -188,7 +188,7 @@ public final class RefocusStore: @unchecked Sendable {
     public func saveBrowserLimitSettings(_ settings: BrowserLimitSettings) throws {
         let clean = BrowserLimitSettings(
             enabled: settings.enabled,
-            minutesPerRollingHour: settings.minutesPerRollingHour,
+            minutesPerHour: settings.minutesPerHour,
             trackedDomains: settings.trackedDomains
         )
         let encoded = try encoder.encode(clean).base64EncodedString()
@@ -267,16 +267,50 @@ public final class RefocusStore: @unchecked Sendable {
         at now: Date,
         activeSessionID: UUID? = nil
     ) throws -> Int {
-        try browserUsageBudget(inLast: seconds, at: now, activeSessionID: activeSessionID).used
+        try browserUsageSeconds(since: now.addingTimeInterval(-max(0, seconds)), at: now, activeSessionID: activeSessionID)
+    }
+
+    /// Extension grants are local-only and shared by all browsers on this Mac.
+    public func grantBrowserUsageExtension(at now: Date) throws -> Bool {
+        var granted = false
+        try transaction {
+            let start = BrowserUsagePolicy.hour(containing: now).start
+            try execute("DELETE FROM browser_usage_extensions WHERE granted_at < ?", [.double(start.timeIntervalSince1970)])
+            guard try browserExtensionCount(since: start, at: now) < BrowserUsagePolicy.maximumExtensions else { return }
+            try execute("INSERT INTO browser_usage_extensions(granted_at) VALUES(?)", [.double(now.timeIntervalSince1970)])
+            granted = true
+        }
+        return granted
+    }
+
+    private func browserExtensionCount(since start: Date, at now: Date) throws -> Int {
+        var count = 0
+        try query(
+            "SELECT COUNT(*) FROM browser_usage_extensions WHERE granted_at >= ? AND granted_at <= ?",
+            [.double(start.timeIntervalSince1970), .double(now.timeIntervalSince1970)]
+        ) { row in
+            count = row.int(0)
+        }
+        return count
     }
 
     public func browserUsageBudget(
-        inLast seconds: TimeInterval,
         at now: Date,
         activeSessionID: UUID? = nil,
-        limitSeconds: Int? = nil
-    ) throws -> (used: Int, availableAt: Date?) {
-        let windowStart = now.addingTimeInterval(-max(0, seconds))
+        limitSeconds: Int
+    ) throws -> BrowserUsageBudget {
+        let hour = BrowserUsagePolicy.hour(containing: now)
+        let used = try browserUsageSeconds(since: hour.start, at: now, activeSessionID: activeSessionID)
+        let grants = try browserExtensionCount(since: hour.start, at: now)
+        let effectiveLimit = limitSeconds + grants * BrowserUsagePolicy.extensionSeconds
+        return BrowserUsageBudget(
+            used: used, availableAt: used >= effectiveLimit ? hour.end : nil,
+            limitSeconds: effectiveLimit,
+            extensionsRemaining: max(0, BrowserUsagePolicy.maximumExtensions - grants)
+        )
+    }
+
+    private func browserUsageSeconds(since windowStart: Date, at now: Date, activeSessionID: UUID?) throws -> Int {
         var sessions: [BrowserUsageSession] = []
         try query(
             """
@@ -298,16 +332,9 @@ public final class RefocusStore: @unchecked Sendable {
                 lastSeenAt: Date(timeIntervalSince1970: row.double(5)), endedAt: endedAt
             ))
         }
-        let used = BrowserUsagePolicy.seconds(
+        return BrowserUsagePolicy.seconds(
             in: sessions, since: windowStart, through: now, activeSessionID: activeSessionID
         )
-        let availableAt = limitSeconds.flatMap {
-            BrowserUsagePolicy.nextAvailableAt(
-                in: sessions, windowSeconds: seconds, now: now, limitSeconds: $0,
-                usedSeconds: used, activeSessionID: activeSessionID
-            )
-        }
-        return (used, availableAt)
     }
 
     public func saveClosedBrowserTab(_ tab: ClosedBrowserTab) throws {
@@ -1473,6 +1500,9 @@ public final class RefocusStore: @unchecked Sendable {
             );
             CREATE INDEX IF NOT EXISTS browser_usage_window
               ON browser_usage_sessions(started_at, ended_at, last_seen_at);
+            CREATE TABLE IF NOT EXISTS browser_usage_extensions(
+              id INTEGER PRIMARY KEY, granted_at REAL NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS browser_closed_tabs(
               id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL,
               browser_bundle_id TEXT NOT NULL, browser_name TEXT NOT NULL,

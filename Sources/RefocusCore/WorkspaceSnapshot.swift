@@ -85,6 +85,13 @@ public struct WorkspaceSnapshot: Codable, Equatable, Sendable, Identifiable {
 }
 
 public enum WorkspacePolicy {
+    public static let captureIntervals = [3_600, 10_800, 21_600]
+    public static let defaultCaptureInterval = 21_600
+
+    public static func captureInterval(_ savedValue: Int) -> Int {
+        captureIntervals.contains(savedValue) ? savedValue : defaultCaptureInterval
+    }
+
     public static func validFrame(_ frame: CGRect) -> Bool {
         [frame.origin.x, frame.origin.y, frame.width, frame.height].allSatisfy { $0.isFinite && abs($0) < 100_000 }
             && frame.width >= 1 && frame.height >= 1
@@ -121,7 +128,10 @@ public enum WorkspacePolicy {
 
     // IDs are valid only for the same process lifetime. A document or AX
     // identifier outranks titles; geometry, membership and ordinal break ties.
-    public static func windowMatches(_ saved: [WorkspaceWindow], _ live: [WorkspaceWindow], sameProcess: Bool) -> [Int: Int] {
+    public static func windowMatches(
+        _ saved: [WorkspaceWindow], _ live: [WorkspaceWindow], sameProcess: Bool,
+        destinations: [Int: UInt64] = [:]
+    ) -> [Int: Int] {
         var result: [Int: Int] = [:]
         var unused = Set(live.indices)
         func pass(_ candidates: (WorkspaceWindow, WorkspaceWindow) -> Bool) {
@@ -138,16 +148,22 @@ public enum WorkspacePolicy {
         pass { $0.document != nil && $0.document == $1.document }
         pass { $0.identifier != nil && $0.identifier == $1.identifier }
         pass { !$0.title.isEmpty && $0.title == $1.title && ($0.document == nil || $1.document == nil) }
-        if !sameProcess {
-            // WindowServer-only records lack semantic identity. Match a
-            // uniquely matching frame in both directions, never a stale ID
-            // or an arbitrary choice between indistinguishable windows.
+        // Anonymous windows can be uniquely matched by their frame. First
+        // use a mapped Desktop to distinguish identical layouts on different
+        // Desktops. Never guess between two windows in the same slot.
+        func uniqueFramePass(requireDesktop: Bool) {
             let remaining = saved.indices.filter { result[$0] == nil }
             func fits(_ i: Int, _ j: Int) -> Bool {
                 let before = saved[i], now = live[j]
-                return (before.desktopMetadataOnly == true || now.desktopMetadataOnly == true)
+                guard (before.desktopMetadataOnly == true || now.desktopMetadataOnly == true)
                     && before.displayID != nil && before.displayID == now.displayID
-                    && approximatelySameFrame(before.frame, now.frame)
+                    && !before.fullscreen && !now.fullscreen
+                    && approximatelySameFrame(before.frame, now.frame) else { return false }
+                if requireDesktop {
+                    guard let target = destinations[i] else { return false }
+                    return now.spaces == [target]
+                }
+                return true
             }
             let available = unused.sorted()
             for i in remaining {
@@ -155,9 +171,12 @@ public enum WorkspacePolicy {
                 if possibilities.count == 1, let j = possibilities.first,
                    remaining.filter({ fits($0, j) }).count == 1 {
                     result[i] = j
+                    unused.remove(j)
                 }
             }
         }
+        uniqueFramePass(requireDesktop: true)
+        uniqueFramePass(requireDesktop: false)
         // A single default window may be repurposed for a single non-document
         // slot (e.g. Electron reopened its main window with a changed title).
         // Never assign multiple unrelated windows based on order alone.

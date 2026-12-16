@@ -50,14 +50,20 @@ struct WorkspaceSettings: View {
             Section("Saving and restoration") {
                 Toggle("Automatic workspace saving", isOn: $model.options.automatic)
                 Picker("Snapshot interval", selection: $model.options.interval) {
-                    Text("30 seconds").tag(30)
-                    Text("1 minute").tag(60)
-                    Text("5 minutes").tag(300)
+                    Text("1 hour").tag(3_600)
+                    Text("3 hours").tag(10_800)
+                    Text("6 hours").tag(21_600)
                 }
-                Toggle("Also save when the layout or Space changes", isOn: $model.options.changeCapture)
                 Toggle("Restore automatically after a Mac restart", isOn: $model.options.restoreAtRestart)
                 Stepper("Startup delay: \(model.options.delay) seconds", value: $model.options.delay, in: 5...120, step: 5)
-                Stepper("Keep \(model.options.retention) snapshots", value: $model.options.retention, in: 2...50)
+                Stepper("\(model.options.retention) total snapshot slots", value: $model.options.retention, in: 2...50)
+                if let capacity = model.automaticCapacity {
+                    Text("\(capacity) slot(s) available for automatic history. Named profiles and manually saved layouts are never rotated out.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if model.hold && model.options.automatic {
+                    Button("Resume Automatic Saving") { model.resumeAutomaticSaving() }.disabled(model.busy)
+                }
                 Toggle("Restore existing Mission Control Desktops (experimental)", isOn: $model.options.experimentalSpaces)
                 Text("Workspace starts with ReFocus. To run it at login, enable Launch at Login in ReFocus Settings. Save your first layout with Save Workspace Now.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -95,7 +101,7 @@ struct WorkspaceSettings: View {
                         snapshotLabel(profile.snapshot)
                     }
                     Spacer()
-                    Button("Restore") { model.restore(profile.snapshot) }.disabled(model.busy)
+                    Button("Restore") { model.restore(profile.snapshot, fromProfile: true) }.disabled(model.busy)
                     Menu("Actions") {
                         Button("Rename…") { model.rename(profile) }
                         Button("Update from Current Workspace") { model.update(profile) }

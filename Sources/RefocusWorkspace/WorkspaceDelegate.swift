@@ -45,14 +45,6 @@ final class WorkspaceDelegate: NSObject, NSApplicationDelegate {
             let id = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
             Task { @MainActor in self?.model.applicationActivated(id) }
         })
-        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didLaunchApplicationNotification] {
-            observations.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.model.layoutChanged() }
-            })
-        }
-        observations.append(center.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.model.save(manual: false) }
-        })
         let lifecycleTimer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -109,6 +101,10 @@ final class WorkspaceModel: ObservableObject {
         didSet {
             if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: "workspace.options") }
             if oldValue.shortcuts != options.shortcuts { updateShortcuts() }
+            if oldValue.automatic != options.automatic || oldValue.interval != options.interval {
+                markCaptureAnchor(Date())
+            }
+            if oldValue.retention != options.retention { refreshCapacity(prune: true) }
         }
     }
     @Published private(set) var snapshots: [WorkspaceSnapshot] = []
@@ -119,21 +115,23 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var details: [String] = []
     @Published private(set) var profileIssue: String?
     @Published private(set) var hold = false
+    @Published private(set) var automaticCapacity: Int?
     var shortcutChanged: ((Bool) -> Bool)?
 
     private let archive = WorkspaceArchive(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ReFocus Workspace", isDirectory: true))
     private let engine = WorkspaceEngine()
     private var readyAt = Date().addingTimeInterval(35)
-    private var lastAttempt = Date()
-    private var changeAt: Date?
-    private var lastSignature: [String] = []
+    private var captureAnchor = Date()
+    private var nextRetry = Date.distantPast
     private var startupRestore: Task<Void, Never>?
     private var lastUserApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
     init() {
-        options = UserDefaults.standard.data(forKey: "workspace.options")
+        var loaded = UserDefaults.standard.data(forKey: "workspace.options")
             .flatMap { try? JSONDecoder().decode(WorkspaceOptions.self, from: $0) } ?? WorkspaceOptions()
+        loaded.interval = WorkspacePolicy.captureInterval(loaded.interval)
+        options = loaded
     }
 
     func begin() {
@@ -141,6 +139,10 @@ final class WorkspaceModel: ObservableObject {
         catch { hold = true; message = "Could not read workspace history. Automatic saves are paused." }
         do { profiles = try archive.profiles() }
         catch { profileIssue = "Profiles could not be read. The profile file was left untouched." }
+        refreshCapacity()
+        let now = Date()
+        let previousCapture = UserDefaults.standard.object(forKey: "workspace.captureAnchor") as? Date
+        markCaptureAnchor(min(now, previousCapture ?? snapshots.first?.capturedAt ?? now))
         if UserDefaults.standard.bool(forKey: "workspace.restoreIncomplete") {
             hold = true
             message = "The prior restore was incomplete. Retry or save a new workspace to resume automatic saves."
@@ -208,8 +210,6 @@ final class WorkspaceModel: ObservableObject {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") { NSWorkspace.shared.open(url) }
     }
 
-    func layoutChanged() { if options.changeCapture { changeAt = Date() } }
-
     func applicationActivated(_ id: String?) {
         if let id, id != Bundle.main.bundleIdentifier, id != "com.mtbishmam.refocus" { lastUserApp = id }
     }
@@ -217,37 +217,28 @@ final class WorkspaceModel: ObservableObject {
     func poll() {
         let access = AXIsProcessTrusted()
         if trusted != access { trusted = access }
-        guard options.automatic, !hold, !busy, !snapshots.isEmpty, Date() >= readyAt,
+        let now = Date()
+        guard options.automatic, !hold, !busy, (automaticCapacity ?? 0) > 0, now >= readyAt, now >= nextRetry,
               access || options.allowed.isSubset(of: ChromiumWorkspace.ids) else { return }
-        if options.changeCapture {
-            let allowed = options.allowed
-            let pids = Set(NSWorkspace.shared.runningApplications.filter { allowed.contains($0.bundleIdentifier ?? "") }.map(\.processIdentifier))
-            let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-            let signature: [String] = rows.compactMap { row in
-                guard let pid = row[kCGWindowOwnerPID as String] as? Int32, pids.contains(pid),
-                      row[kCGWindowLayer as String] as? Int == 0,
-                      let id = row[kCGWindowNumber as String] as? Int,
-                      let bounds = row[kCGWindowBounds as String] as? [String: NSNumber] else { return nil }
-                return [String(id), "X", "Y", "Width", "Height"].enumerated().map { index, key in
-                    index == 0 ? key : String(bounds[key]?.intValue ?? 0)
-                }.joined(separator: ":")
-            }.sorted()
-            if signature != lastSignature { lastSignature = signature; layoutChanged() }
+        if captureAnchor > now { markCaptureAnchor(now) }
+        if now.timeIntervalSince(captureAnchor) >= Double(WorkspacePolicy.captureInterval(options.interval)) {
+            // Retry a failed capture later without restarting the six-hour clock.
+            nextRetry = now.addingTimeInterval(300)
+            save(manual: false)
         }
-        let elapsed = Date().timeIntervalSince(lastAttempt)
-        let changed = options.changeCapture && (changeAt.map { Date().timeIntervalSince($0) >= 4 } ?? false)
-        if elapsed >= Double(min(300, max(30, options.interval))) || changed && elapsed >= 15 { save(manual: false) }
     }
 
     func save(manual: Bool = true) {
-        guard !busy, manual || (options.automatic && !hold && !snapshots.isEmpty && Date() >= readyAt) else { return }
+        guard !busy, manual || (options.automatic && !hold && (automaticCapacity ?? 0) > 0 && Date() >= readyAt) else { return }
         if manual {
             startupRestore?.cancel()
             startupRestore = nil
         }
         capture(manual: manual) { snapshot in
-            try self.archive.save(snapshot, retention: self.options.retention)
+            try self.archive.save(snapshot, retention: self.options.retention, automatic: !manual)
             self.snapshots = try self.archive.recent()
+            self.refreshCapacity()
+            self.markCaptureAnchor(snapshot.capturedAt)
             self.setHold(false)
             self.message = "Saved \(snapshot.apps.count) application(s)."
         }
@@ -257,8 +248,6 @@ final class WorkspaceModel: ObservableObject {
         let selection = options
         guard checkWindowAccess(for: selection.allowed, reportFailure: manual) else { return }
         busy = true
-        lastAttempt = Date()
-        changeAt = nil
         let displays = SpacesAccess.displays()
         let frontmost = lastUserApp
         Task { [weak self] in
@@ -277,7 +266,6 @@ final class WorkspaceModel: ObservableObject {
                 message = "Automatic save skipped to protect the previous snapshot."
                 return
             }
-            if !manual && snapshots.first.map({ capture.snapshot.hasSameLayout(as: $0) }) == true { return }
             do {
                 try use(capture.snapshot)
                 if !capture.issues.isEmpty { message += " Some data was unavailable; see Diagnostics." }
@@ -290,11 +278,11 @@ final class WorkspaceModel: ObservableObject {
         restore(latest)
     }
 
-    func restore(_ snapshot: WorkspaceSnapshot) {
+    func restore(_ snapshot: WorkspaceSnapshot, fromProfile: Bool = false) {
         guard !busy, checkWindowAccess(for: restoreTargets(in: snapshot)) else { return }
         startupRestore?.cancel()
         startupRestore = nil
-        setHold(true)
+        if !fromProfile { setHold(true) }
         busy = true
         message = "Restoring workspace…"
         let selection = options
@@ -304,8 +292,10 @@ final class WorkspaceModel: ObservableObject {
             let result = await engine.restore(snapshot, options: selection, displays: displays)
             details = result.issues
             message = result.summary
-            setHold(!result.issues.isEmpty)
-            if !hold, let boot = WorkspaceBoot.id {
+            // Named layouts are never rotated, so a partial profile restore
+            // doesn't need to suspend the separate rolling history.
+            if !fromProfile { setHold(!result.issues.isEmpty) }
+            if result.issues.isEmpty, let boot = WorkspaceBoot.id {
                 UserDefaults.standard.set(boot, forKey: "workspace.restoreSucceededBoot")
             }
             if hold { message += " Automatic saving stays paused to protect the snapshot." }
@@ -317,6 +307,34 @@ final class WorkspaceModel: ObservableObject {
     private func setHold(_ value: Bool) {
         hold = value
         UserDefaults.standard.set(value, forKey: "workspace.restoreIncomplete")
+    }
+
+    func resumeAutomaticSaving() {
+        startupRestore?.cancel()
+        startupRestore = nil
+        if let boot = WorkspaceBoot.id { UserDefaults.standard.set(boot, forKey: "workspace.restoreSucceededBoot") }
+        setHold(false)
+        markCaptureAnchor(Date())
+        message = "Automatic saving resumed. Saved profiles were not changed."
+    }
+
+    private func markCaptureAnchor(_ date: Date) {
+        captureAnchor = date
+        nextRetry = .distantPast
+        UserDefaults.standard.set(date, forKey: "workspace.captureAnchor")
+    }
+
+    private func refreshCapacity(prune: Bool = false) {
+        do {
+            automaticCapacity = try archive.automaticCapacity(retention: options.retention)
+            if prune {
+                try archive.pruneAutomatic(retention: options.retention)
+                snapshots = try archive.recent()
+            }
+        } catch {
+            automaticCapacity = nil
+            if prune { message = "Couldn't rotate automatic history. Saved profiles were not changed." }
+        }
     }
 
     private func name(_ prompt: String, initial: String = "") -> String? {
@@ -396,7 +414,7 @@ final class WorkspaceModel: ObservableObject {
 
     @discardableResult private func persistProfiles(_ next: [WorkspaceProfile]) -> Bool {
         guard profileIssue == nil else { return false }
-        do { try archive.saveProfiles(next); profiles = next; return true }
+        do { try archive.saveProfiles(next); profiles = next; refreshCapacity(prune: true); return true }
         catch { message = error.localizedDescription; return false }
     }
 }

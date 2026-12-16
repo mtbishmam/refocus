@@ -119,11 +119,13 @@ follow [Apple's guidance](https://support.apple.com/en-us/102445) for apps
 from a trusted source, or build the release tag locally using the commands
 below. Use the published `.sha256` file to check the ZIP before opening it.
 
-On the entertainment Mac only, go to **Settings → ReFocus Plus** and turn
-it on. Check **Startup → Launch ReFocus when I log in** and confirm the login
-item in macOS if prompted. Allow Automation for the browser you want
+On each Mac where you want targeted entertainment limits, go to
+**Settings → ReFocus Plus** and turn it on. Plus does not lock the screen.
+From 2 to 8 a.m. Dhaka time it closes restricted active tabs, Stremio and
+Discord, including when reopened. Check **Startup → Launch ReFocus when I log in**
+and confirm the login item in macOS if prompted. Allow Automation for the browser you want
 ReFocus to enforce limits in. Enable **Website limits** separately if you
-want the five-minute rolling Shorts/social budget. Click the ReFocus
+want the five-minute Shorts/social budget per Dhaka clock hour. Click the ReFocus
 menu-bar icon to check the timers. Preferences and entertainment sessions
 are local to each Mac.
 

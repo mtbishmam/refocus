@@ -53,18 +53,28 @@ private struct MenuRestrictionTimers: View {
                     case .finished(let until):
                         row("Entertainment locked", "Until \(EntertainmentEnforcer.deadlineText(until))")
                     case .curfew(let until):
-                        row("Curfew", "Until \(EntertainmentEnforcer.deadlineText(until))")
+                        row("Entertainment + Discord locked", "Until \(EntertainmentEnforcer.deadlineText(until))")
                     }
                 }
                 if model.browserLimitSettings.enabled {
                     let remaining = BrowserUsagePolicy.remainingSeconds(
-                        limitSeconds: model.browserLimitSettings.limitSeconds,
+                        limitSeconds: model.browserLimitBudgetSeconds,
                         reportedUsageSeconds: model.browserLimitUsageSeconds,
                         trackingActive: model.browserLimitActiveDomain != nil,
                         sampledAt: model.browserLimitSampledAt, now: now
                     )
-                    row("Shorts / social left", duration(seconds: remaining))
+                    HStack(spacing: 6) {
+                        Text("Shorts / social left").foregroundStyle(.secondary)
+                        Spacer()
+                        BrowserExtensionButton("+5m")
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        Text(duration(seconds: remaining)).fontWeight(.semibold)
+                    }
                     row("Cooldown", model.browserLimitAvailableAt.map { duration(until: $0, now: now) } ?? "—")
+                    if let issue = model.browserExtensionIssue {
+                        Text(issue).foregroundStyle(.orange)
+                    }
                 } else {
                     row("Shorts / social", "Off")
                     row("Cooldown", "—")
@@ -90,6 +100,39 @@ private struct MenuRestrictionTimers: View {
     private func duration(seconds: Int, hours: Bool = false) -> String {
         hours ? String(format: "%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60)
               : String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+private struct BrowserExtensionButton: View {
+    @EnvironmentObject private var model: AppModel
+    let label: String
+
+    init(_ label: String) { self.label = label }
+
+    var body: some View {
+        Button { model.extendBrowserLimit() } label: { Text(label).fixedSize() }
+            .disabled(model.browserExtensionsRemaining == 0 || model.isGrantingBrowserExtension)
+            .accessibilityLabel("Add five minutes to Website Limits")
+            .accessibilityValue("\(model.browserExtensionsRemaining) extensions left")
+            .help("Add five minutes to Website Limits. \(model.browserExtensionsRemaining) of \(BrowserUsagePolicy.maximumExtensions) extensions left until the next hour.")
+    }
+}
+
+private struct BrowserExtensionControl: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                BrowserExtensionButton("+5 min")
+                Spacer()
+                Text("\(model.browserExtensionsRemaining)/\(BrowserUsagePolicy.maximumExtensions) extensions left")
+                    .foregroundStyle(.secondary)
+            }
+            if let issue = model.browserExtensionIssue {
+                Text(issue).foregroundStyle(.orange).font(.caption)
+            }
+        }
     }
 }
 
@@ -3043,6 +3086,11 @@ struct SettingsView: View {
                     get: { model.launchAtLogin },
                     set: { _ in model.toggleLaunchAtLogin() }
                 ))
+                .disabled(!model.canRegisterLaunchAtLogin)
+                if !model.canRegisterLaunchAtLogin {
+                    Text("Only /Applications/ReFocus.app can register at login.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Blockers") {
                 Toggle("Enable No Plan Block", isOn: $model.noPlanBlockEnabled)
@@ -3055,20 +3103,21 @@ struct SettingsView: View {
                     get: { model.refocusPlusEnabled },
                     set: { model.setRefocusPlusEnabled($0) }
                 ))
-                Text("Curfew covers the screen from 2:00 to 6:00 AM Dhaka time. Quit ReFocus remains available. Enabling Plus requests Launch at Login if needed; no Mac shutdown or restart.")
+                Text("From \(RefocusPlusPolicy.curfewStartHour):00 to \(RefocusPlusPolicy.curfewEndHour):00 AM Dhaka time, ReFocus closes restricted tabs, Stremio, and Discord, including if reopened. Plus does not lock the screen or restrict other apps. Enabling Plus requests Launch at Login if needed.")
                     .font(.caption).foregroundStyle(.secondary)
-                if model.refocusPlusEnabled && !model.launchAtLogin {
+                if model.refocusPlusEnabled && model.canRegisterLaunchAtLogin && !model.launchAtLogin {
                     Text("Launch at Login is off or awaiting macOS approval. Enable it in Startup or System Settings → Login Items for protection after login.")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                Text("The first use of a matching active tab or Stremio starts one six-hour window (or until curfew, if earlier). Afterward, matching active tabs are closed and saved and Stremio is quit until 6:00 AM. Browser control needs macOS Automation permission.")
+                Text("A matching active tab or Stremio starts one six-hour window, ending by \(RefocusPlusPolicy.curfewStartHour):00 AM. Once it ends, matching active tabs are closed and saved and Stremio is quit until \(RefocusPlusPolicy.curfewEndHour):00 AM. Discord is restricted only during curfew. Browser control needs macOS Automation permission.")
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Tracked sites", value: "\(model.entertainmentRuleCount) rules")
                 Text(model.entertainmentRuleSummary)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                LabeledContent("Tracked app", value: "Stremio · com.westbridge.stremio5-mac")
+                LabeledContent("Entertainment app", value: "Stremio · \(RefocusPlusPolicy.stremioBundleID)")
+                LabeledContent("Curfew-only app", value: "Discord · \(RefocusPlusPolicy.discordBundleID)")
                 HStack {
                     TextField("Additional sites or paths", text: $entertainmentSitesDraft)
                         .textFieldStyle(.roundedBorder)
@@ -3083,6 +3132,26 @@ struct SettingsView: View {
                 if model.refocusPlusEnabled, let status = model.entertainmentStatus {
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
+                if model.refocusPlusEnabled, let issue = model.entertainmentAppIssue {
+                    Text(issue).font(.caption).foregroundStyle(.orange)
+                }
+                Toggle("ReFocus Plus AI", isOn: Binding(
+                    get: { model.refocusPlusAIEnabled },
+                    set: { model.setRefocusPlusAIEnabled($0) }
+                ))
+                .disabled(!model.refocusPlusAIEnabled && (!model.refocusPlusEnabled || !model.openAIKeyConfigured))
+                Text("Automatically checks active tabs in Chrome, Brave, and Safari—not just listed sites. Sends the tab title and a stripped URL (domain and common route only) to OpenAI. Clearly distracting tabs are closed and saved locally. Uncertain tabs are left open.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Incognito tabs in Chrome and Brave are skipped. Safari does not report private browsing to ReFocus; turn this off before viewing sensitive pages.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.refocusPlusAIEnabled && model.refocusPlusEnabled && model.openAIKeyConfigured {
+                    Text(model.refocusPlusAIStatus).font(.caption).foregroundStyle(.secondary)
+                } else if !model.openAIKeyConfigured {
+                    Text("Add an OpenAI API key in ReFocus AI settings to use automatic checks.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if !model.refocusPlusEnabled {
+                    Text("Enable ReFocus Plus to use automatic checks.").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Workspace") {
                 Button("Open Workspace…") { WorkspaceLauncher.open() }
@@ -3096,8 +3165,8 @@ struct SettingsView: View {
                     set: { model.setBrowserLimitEnabled($0) }
                 ))
                 Stepper(
-                    "Minutes allowed per rolling hour: \(model.browserLimitSettings.minutesPerRollingHour)",
-                    value: $model.browserLimitSettings.minutesPerRollingHour,
+                    "Minutes allowed per hour: \(model.browserLimitSettings.minutesPerHour)",
+                    value: $model.browserLimitSettings.minutesPerHour,
                     in: 1...60
                 )
                 TextField("Tracked sites or paths", text: $model.browserLimitDomainsDraft)
@@ -3110,7 +3179,7 @@ struct SettingsView: View {
                     Button("Open Automation Settings") { model.openBrowserAutomationSettings() }
                 }
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                    let limitSeconds = model.browserLimitSettings.minutesPerRollingHour * 60
+                    let limitSeconds = model.browserLimitBudgetSeconds
                     let remainingSeconds = BrowserUsagePolicy.remainingSeconds(
                         limitSeconds: limitSeconds,
                         reportedUsageSeconds: model.browserLimitUsageSeconds,
@@ -3120,16 +3189,21 @@ struct SettingsView: View {
                     )
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent(
-                            "Time remaining this rolling hour",
+                            "Time remaining this hour",
                             value: model.browserLimitSettings.enabled
                                 ? formatBrowserUsage(remainingSeconds)
                                 : "Off"
                         )
                         LabeledContent(
-                            "Used in the last 60 minutes",
-                            value: "\(formatBrowserUsage(limitSeconds - remainingSeconds)) / \(model.browserLimitSettings.minutesPerRollingHour):00"
+                            "Used this hour",
+                            value: "\(formatBrowserUsage(max(model.browserLimitUsageSeconds, limitSeconds - remainingSeconds))) / \(formatBrowserUsage(limitSeconds))"
                         )
                     }
+                }
+                if model.browserLimitSettings.enabled {
+                    BrowserExtensionControl()
+                    Text("The allowance and all extensions reset at the top of each hour (Dhaka time). Each extension adds 5 minutes for the current hour. It does not override ReFocus Plus or Plus AI.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Text(model.browserLimitStatus)
                     .font(.caption)
@@ -3137,12 +3211,12 @@ struct SettingsView: View {
                         || model.browserLimitStatus.localizedCaseInsensitiveContains("could not")
                         || model.browserLimitStatus.localizedCaseInsensitiveContains("allow ReFocus")
                         ? .orange : .secondary)
-                Text("ReFocus checks only the frontmost tab while Chrome, Brave, or Safari is active. The same rolling-hour budget applies across their open profiles; background tabs do not count. Tab access requires enabling Website Limits or ReFocus Plus and allowing browser control in macOS Automation. At the limit, only the still-active matching tab is closed. Usage and the last 100 closed links stay on this Mac.")
+                Text("ReFocus checks only the frontmost tab while Chrome, Brave, or Safari is active. The hourly budget is shared across their open profiles; background tabs do not count. Tab access requires enabling Website Limits or ReFocus Plus and allowing browser control in macOS Automation. At the limit, only the still-active matching tab is closed. Usage and the last 100 closed links stay on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if !model.closedBrowserTabs.isEmpty {
                     Divider()
-                    Text("Recently closed at the limit")
+                    Text("Recently closed tabs")
                         .font(.subheadline.weight(.semibold))
                     ForEach(model.closedBrowserTabs) { tab in
                         HStack(alignment: .top) {
@@ -3163,6 +3237,7 @@ struct SettingsView: View {
                             }
                             Spacer(minLength: 8)
                             Button("Open") { model.reopenClosedBrowserTab(tab) }
+                                .help("Reopening here pauses ReFocus Plus AI for this URL for 10 minutes. Other limits still apply.")
                         }
                         .padding(.vertical, 3)
                     }
@@ -3275,6 +3350,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            YouTubeTitlePreviewView()
             Section("How I Work") {
                 Text("This is the only persistent preference document ReFocus AI reads. Live time and tasks still come directly from ReFocus.")
                     .font(.caption)
@@ -3314,32 +3390,6 @@ struct SettingsView: View {
     private func addEntertainmentSites() {
         entertainmentSitesIssue = !model.addEntertainmentRules(entertainmentSitesDraft)
         if !entertainmentSitesIssue { entertainmentSitesDraft = "" }
-    }
-}
-
-struct RefocusCurfewView: View {
-    var body: some View {
-        ZStack {
-            Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea()
-            VStack(spacing: 16) {
-                Image(systemName: "moon.stars.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.orange)
-                Text("ReFocus Plus · Curfew")
-                    .font(.title3.bold())
-                    .foregroundStyle(.orange)
-                Text("Time to call it a night.")
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                Text("Screen available again at 6:00 AM Dhaka time.")
-                    .foregroundStyle(.secondary)
-                Button("Quit ReFocus") { NSApp.terminate(nil) }
-                    .keyboardShortcut("q", modifiers: .command)
-                    .padding(.top, 12)
-            }
-            .multilineTextAlignment(.center)
-            .padding(32)
-            .foregroundStyle(.white)
-        }
     }
 }
 

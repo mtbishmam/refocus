@@ -330,8 +330,12 @@ actor VaultWorker {
     }
 
     func browserUsageBudget(at now: Date, activeSessionID: UUID?, limitSeconds: Int) throws
-        -> (used: Int, availableAt: Date?) {
-        try store.browserUsageBudget(inLast: 3_600, at: now, activeSessionID: activeSessionID, limitSeconds: limitSeconds)
+        -> BrowserUsageBudget {
+        try store.browserUsageBudget(at: now, activeSessionID: activeSessionID, limitSeconds: limitSeconds)
+    }
+
+    func grantBrowserUsageExtension(at now: Date) throws -> Bool {
+        try store.grantBrowserUsageExtension(at: now)
     }
 
     func entertainmentStartedAt() throws -> Date? { try store.entertainmentStartedAt() }

@@ -5,7 +5,6 @@ enum ReFocusOverlayMode {
     case planningGate
     case rest
     case screenBreak
-    case curfew
 }
 
 @MainActor
@@ -75,10 +74,6 @@ final class BreakOverlayController {
         show(model: model, mode: .rest)
     }
 
-    func showCurfew(model: AppModel) {
-        show(model: model, mode: .curfew)
-    }
-
     private func show(model: AppModel, mode: ReFocusOverlayMode) {
         if self.mode == mode, !panels.isEmpty {
             bringPanelsToFront()
@@ -111,7 +106,7 @@ final class BreakOverlayController {
             left == primaryScreen && right != primaryScreen
         }
         panels = orderedScreens.map { screen in
-            let activating = mode == .screenBreak || mode == .curfew
+            let activating = mode == .screenBreak
             let styleMask: NSWindow.StyleMask = activating
                 ? [.borderless]
                 : [.borderless, .nonactivatingPanel]
@@ -144,8 +139,6 @@ final class BreakOverlayController {
             let isPrimary = screen == primaryScreen
             let content: AnyView
             switch mode {
-            case .curfew:
-                content = AnyView(RefocusCurfewView().preferredColorScheme(.dark))
             case .planningGate:
                 content = AnyView(
                     PlanningGateOverlayView(isPrimary: isPrimary, clock: model.clockDisplay)
@@ -184,9 +177,8 @@ final class BreakOverlayController {
     }
 
     private var overlayLevel: NSWindow.Level {
-        // Keep any already-open quick note draft intact, but below the
-        // curfew. Regular breaks still allow Quick Note above the overlay.
-        NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + (mode == .curfew ? 3 : 1))
+        // Keep Quick Note above regular breaks.
+        NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
     }
 
     private func focusBreakPrompt() {

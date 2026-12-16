@@ -2,15 +2,14 @@ import AppKit
 import RefocusCore
 import SwiftUI
 
-// The sandboxed app cannot terminate another app. The bundled, unprivileged
-// one-shot helper can only quit the exact supported Stremio bundle.
 @MainActor
 enum EntertainmentEnforcer {
-    static func requestStremioQuit() async throws {
+    static func requestQuit() async throws {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ReFocus Plus Enforcer.app")
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.addsToRecentItems = false
+        configuration.allowsRunningApplicationSubstitution = false
         _ = try await NSWorkspace.shared.openApplication(at: helper, configuration: configuration)
     }
 
@@ -19,6 +18,55 @@ enum EntertainmentEnforcer {
         formatter.timeZone = WallClock.dhakaCalendar().timeZone
         formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
+    }
+}
+
+// Run independently of browser Apple Events, which can wait on Automation
+// permission. No app launch observer or timer is needed beyond the main tick.
+@MainActor
+final class EntertainmentAppMonitor {
+    private var inFlight = false
+    private var attemptedAt: [pid_t: Date] = [:]
+    private var activeKind: RefocusPlusPolicy.AppRestriction?
+
+    func enforce(
+        _ restriction: (kind: RefocusPlusPolicy.AppRestriction, deadline: Date)?,
+        at now: Date,
+        onIssue: @escaping @MainActor (String?) -> Void
+    ) {
+        activeKind = restriction?.kind
+        guard let restriction else {
+            attemptedAt.removeAll()
+            onIssue(nil)
+            return
+        }
+        let targets = restriction.kind.bundleIDs
+            .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
+            .filter { !$0.isTerminated }
+        let runningIDs = Set(targets.map(\.processIdentifier))
+        attemptedAt = attemptedAt.filter { runningIDs.contains($0.key) }
+        if targets.isEmpty { onIssue(nil); return }
+        guard !inFlight,
+              runningIDs.contains(where: { now.timeIntervalSince(attemptedAt[$0] ?? .distantPast) >= 5 }) else { return }
+        // A newly launched process can be handled on the next tick, even if
+        // another instance of the same app was recently closed.
+        for pid in runningIDs { attemptedAt[pid] = now }
+        inFlight = true
+        Task {
+            defer { inFlight = false }
+            let now = Date()
+            guard activeKind == restriction.kind, now < restriction.deadline,
+                  RefocusPlusPolicy.helperQuitScope(at: now) == restriction.kind else { return }
+            do {
+                try await EntertainmentEnforcer.requestQuit()
+                try await Task.sleep(for: .seconds(2))
+                guard activeKind == restriction.kind else { return }
+                let remaining = targets.filter { !$0.isTerminated }
+                onIssue(remaining.isEmpty ? nil : "A restricted app did not quit. ReFocus will retry.")
+            } catch {
+                onIssue("Couldn't quit restricted apps: \(error.localizedDescription)")
+            }
+        }
     }
 }
 

@@ -25,7 +25,9 @@ Recording nor SIP changes.
    check Diagnostics for anything that did not restore.
 4. For restart recovery, enable **Launch at Login** in ReFocus, then
    **Restore automatically after a Mac restart** and optionally **Automatic
-   workspace saving** in Workspace. The startup
+   workspace saving** in Workspace. Automatic saves run every 1, 3, or 6 hours
+   (6 hours by default). Earlier minute-based settings migrate to 6 hours.
+   Switching Spaces and moving windows don't trigger extra saves. The startup
    delay gives Login Items and macOS window reopening a head start. A same-boot
    app relaunch does not trigger automatic restoration.
 
@@ -62,7 +64,10 @@ by bundle ID; use a title exclusion if needed.
   state that Accessibility doesn't expose, can still need manual attention.
   After an app restarts,
   those title-free windows can be matched by an unambiguous frame on the same
-  display; conflicting matches are skipped. With title exclusions set,
+  display. ReFocus checks the mapped Desktop first to distinguish identical
+  tile sizes on separate Desktops. Conflicting matches on the same Desktop
+  are skipped, and Diagnostics distinguishes missing windows from ambiguous
+  matches. With title exclusions set,
   unidentifiable windows are skipped to honor those exclusions.
 - Experimental Desktop restore uses an isolated SkyLight adapter. It records
   display/Space order, active Spaces, and individual memberships where
@@ -96,9 +101,13 @@ by bundle ID; use a title exclusion if needed.
   `~/Library/Application Support/ReFocus Workspace/History`; profiles are
   beside them. Nothing is sent to ReFocus sync, AI, or Obsidian. Corrupt files
   are skipped in history. A startup or partial-restore hold protects the last
-  layout; retry restoration or explicitly save a new layout to clear it.
-  A logout notification can request one final save, but an immediate shutdown
-  can interrupt it. Periodic snapshots are the safeguard.
+  layout; retry history restoration, explicitly save a new layout, or click
+  **Resume Automatic Saving** to clear it. Restoring a named profile doesn't
+  put history on hold. The snapshot limit is shared: with 12 slots and one
+  saved profile, there are 11 automatic slots if there are no other protected
+  saves. Manual saves and older history whose source is unknown also reserve
+  space. Only automatic history rotates; even when protected saves fill the
+  limit, no profile or manual save is deleted to make room.
 - If a window is missing, open it normally and retry. If a Desktop is missing,
   recreate it in Mission Control. If macOS stops honoring Desktop moves, turn
   the experimental option off and use frame-only restoration. After a locally

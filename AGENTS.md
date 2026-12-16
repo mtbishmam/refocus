@@ -17,6 +17,9 @@ note prevents cross-app context from being lost.
   `scripts/package-app.sh`.
 - Keep ReFocus native to SwiftUI/AppKit. Speed is the primary product
   constraint.
+- Keep one active ReFocus process per user. Acquire the local instance lease
+  before constructing the app model or starting helpers. Only
+  `/Applications/ReFocus.app` may register itself at login.
 - The one-second clock belongs to `ClockDisplay`, which only live-clock views
   observe. Keep the exact AppModel clock value non-published and avoid
   per-second writes to other published properties; a dashboard-wide refresh
@@ -203,12 +206,12 @@ The day is independently planned and snapshotted in four super-blocks:
 ## Browser time limits
 
 - Website limits are opt-in and default off. The Settings control defaults to
-  five minutes per rolling 60 minutes for Facebook and Instagram combined,
+  five minutes per Dhaka clock hour for Facebook and Instagram combined,
   plus YouTube Shorts; tracked host/path rules and the allowed minutes are
   editable. A host-only rule tracks the whole site, while a path rule such as
   `youtube.com/shorts` tracks that path and its descendants only.
 - Track only the frontmost tab while Google Chrome, Brave, or Safari is the
-  active app. The rolling budget is shared across those browsers and their
+  active app. The hourly budget is shared across those browsers and their
   profiles. Background tabs and unlisted sites do not count.
 - Request macOS Automation access only after the user enables the feature.
   Read the active tab URL/title only from the supported browser and re-check
@@ -221,28 +224,50 @@ The day is independently planned and snapshotted in four super-blocks:
   full URL/title only for tabs closed at the limit, retain at most 100 recent
   links, and provide a way to reopen them.
 - The menu-bar panel shows remaining Website Limits budget and the time until
-  the first second becomes available again when it is exhausted. This display
+  the next hour when the budget is exhausted. This display
   is independent of ReFocus Plus.
+- The menu-bar panel and Website Limits settings offer up to three manual
+  five-minute extensions in a Dhaka clock hour. All grants expire at the
+  next hour and are saved in local SQLite. Extensions affect only
+  Website Limits, not Plus curfew, entertainment limits, or Plus AI.
+- When the hourly social budget runs out, show a centered, non-activating
+  15-second +5m prompt over the active browser even in full screen, if
+  extensions remain. No response or no extensions means the still-active
+  matching tab is closed. Changing tabs cannot renew the grace.
+- The YouTube title test is a manual, no-close dry run. The user reviews the
+  pasted or sampled title before sending it to OpenAI; no URL, history,
+  planner context, or tools may be included. Ambiguous and incomplete results
+  never recommend closing a tab.
 
 ## ReFocus Plus
 
-- Plus defaults off and is enabled independently on each Mac. The 02:00–06:00
-  Asia/Dhaka curfew uses the native all-Spaces overlay while ReFocus runs. It
-  outranks temporary releases and regular overlays but never shuts down the
-  Mac, prevents quitting, or changes macOS Screen Time. Enabling Plus requests
-  Launch at Login if not already registered; the OS and user can disable it.
+- Plus defaults off and is enabled independently on each Mac. The 02:00–08:00
+  Asia/Dhaka curfew closes restricted active browser tabs and quits Stremio
+  and Discord, including after reopening. Plus never covers the screen,
+  blocks unrelated work apps, prevents quitting, or changes macOS Screen Time.
+  Regular screen breaks and planning/Rest rules are independent. Enabling Plus
+  requests Launch at Login if not already registered; the OS and user can disable it.
 - The first matching active browser tab or frontmost Stremio starts one durable
   six-hour wall-clock session, limited by the next curfew. After it ends, matching
-  active tabs are closed and saved, and Stremio is quit, until 06:00. Browser
+  active tabs are closed and saved, and Stremio is quit, until 08:00. Browser
   control remains active-tab-only, with explicit opt-in and macOS Automation.
   Session and preferences remain local and do not sync. The compact bundled
   site list covers MangaFire, Re:Anime, AniKoto, AnimePahe, AnimeKai.be, and all
-  YouTube URLs; Stremio is tracked separately by its app bundle ID. Settings
-  displays the effective site rules and Stremio identifier and accepts user
+  YouTube URLs; Stremio starts the timer, but Discord is curfew-only. Settings
+  displays the effective site rules and app identifiers and accepts user
   additions. The list is static and does not crawl the web.
-- The unprivileged, one-shot bundled Plus enforcer can quit only the verified
-  Stremio bundle ID. It does not interact with Workspace, use administrator access
-  or install a login item. Main ReFocus remains sandboxed.
+- The unprivileged, one-shot bundled Plus enforcer accepts only fixed app
+  allowlists for the two restriction phases and stops at the 08:00 reset.
+  It does not interact with Workspace, use administrator access or install
+  a login item. Main ReFocus remains sandboxed.
+- Keep initial Cloud and OpenAI Keychain checks off the main actor. A
+  pending macOS approval must not delay the local ticker or curfew.
+- The separate, default-off ReFocus Plus AI switch classifies active tabs with
+  only their bounded title and sanitized URL, using the existing key. It does
+  not send query strings, fragments, credentials or arbitrary path segments.
+  Re-check browser, window, tab, exact URL and title before closing a clearly
+  distracting tab; keep tabs open on uncertainty or errors. Save closed URLs
+  locally and grant a short AI exception when reopening through the saved list.
 
 ## Workspace restoration
 
@@ -252,6 +277,9 @@ The day is independently planned and snapshotted in four super-blocks:
   item or login toggle. Workspace needs no SIP changes and keeps snapshots,
   profiles and settings out of ReFocus sync and AI. Automatic capture and
   recovery and browser backup remain user-controlled.
+- Workspace periodic captures offer 1, 3, or 6 hours (default and migration:
+  6 hours). The total retention limit reserves space for named profiles and
+  manual or unclassified legacy snapshots; only known automatic entries rotate.
 - Default targets are Obsidian, Notion, and the installed Codex host. Brave
   and Chrome use native browser restore by default; their optional backup
   never replaces existing tabs. Keep unsupported Space operations out of the

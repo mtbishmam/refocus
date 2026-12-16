@@ -110,26 +110,59 @@ to whichever Space the user is currently viewing, independent of the
 dashboard window's last Space. Launch at login is user-controlled from
 Settings and is not enabled implicitly at startup.
 
-ReFocus Plus is an opt-in per-Mac setting. Its curfew overlay covers
-02:00–06:00 Asia/Dhaka, including when ReFocus opens at login or the Mac
-wakes during that interval. It never shuts the Mac down or overrides normal
-quit controls. Enabling Plus registers the existing ReFocus login item if
-possible; macOS approval may still be required.
+ReFocus Plus is an opt-in per-Mac setting. Its 02:00–08:00 Asia/Dhaka
+curfew closes matching active tabs and quits Stremio and Discord while
+ReFocus runs, including after login or wake. Plus does not block the screen
+or interfere with unrelated work apps. Enabling Plus registers the existing
+ReFocus login item if possible; macOS approval may still be required.
 
 The first active visit to a matching entertainment site or activation of
 Stremio starts one six-hour wall-clock window from local SQLite. Midnight,
 sleep and app restarts do not extend it. The 02:00 curfew can shorten it and
-the allowance reopens at 06:00. After expiry, supported browsers' still-active
+the allowance reopens at 08:00. After expiry, supported browsers' still-active
 matching tabs are closed and saved locally as they are encountered, not
 swept from background windows. All YouTube URLs and the compact bundled list
-for MangaFire, Re:Anime, AniKoto, AnimePahe, and AnimeKai.be are covered;
-Stremio is tracked separately by its verified app bundle ID. Settings displays
-the effective site rules and accepts additional rules. The sandboxed app starts a one-shot
-background helper to quit only the verified Stremio bundle; the helper
-tries a normal quit before force quit. No privilege, separate login item,
-or workspace reads are involved. The menu-bar panel shows entertainment
-time when Plus is on and Website Limits remaining time and rolling cooldown
-regardless of the Plus setting. These timers are independent.
+for MangaFire, Re:Anime, AniKoto, AnimePahe, and AnimeKai.be are covered.
+Settings displays the effective site rules and app bundle IDs and accepts
+additional site rules. Stremio is restricted at session expiry and during the
+curfew; Discord does not start the timer and is restricted only during the
+curfew. The app independently checks for restricted apps, retries after a
+relaunch, and uses a one-shot background helper with fixed bundle IDs and a
+normal quit before force quit. No privilege, separate login item, browser
+Automation permission for app quits, or workspace reads are involved. The
+menu-bar panel shows entertainment time when Plus is on and Website Limits
+remaining time and hourly cooldown
+regardless of the Plus setting. These timers are independent. Up to three
+manual five-minute Website Limits extensions per Dhaka clock hour are available
+in the menu-bar panel and Settings. Grant timestamps live in local SQLite
+and all expire when the new clock hour begins. Usage is clipped to the active
+hour and cooldown ends at its boundary; other blockers are unchanged.
+At exhaustion, if any grants remain, a non-activating card centered on the
+active browser's display offers 15 seconds to take +5m. Only a still-active
+matching tab is closed on expiry; with no grants left there is no popup.
+The grace is shared across tracked tabs.
+Initial macOS Keychain authorization for cloud sync or OpenAI stays off the
+main actor so an unanswered prompt after an app update cannot delay the local
+timer and app curfew.
+
+Settings → YouTube title test is an explicit dry run. It can sample a
+foreground YouTube video title after a short delay or accept a pasted title.
+Only when the user presses Test Title does it send the bounded title and a
+fixed classification instruction, with no chat history, URLs, planner data,
+or tools. The preview uses the configured OpenAI key and reports actual
+usage. It never closes tabs and does not change Website Limits or Plus.
+
+Settings → ReFocus Plus → ReFocus Plus AI is a separate, default-off automatic
+mode. It checks the active web tab across sites after a short dwell, only when
+Plus is enabled, browser Automation is allowed and the existing OpenAI key is
+configured. The request contains a bounded title and the URL's origin with at
+most a recognized route; no tools or planner context. It skips browser-internal
+pages, local-style addresses, common sensitive routes and Chromium incognito.
+Safari does not expose a private-window flag. Repeated checks reuse a bounded
+in-memory verdict cache; errors pause new requests briefly. Only an exact
+distracting verdict can close a tab, after rechecking its window, identity,
+URL, and title. The existing local closed-tab list lets the user reopen that
+URL with a ten-minute AI-only exception.
 
 [Workspace](workspace.md) is a built-in macOS feature available from the
 ReFocus menu and Settings. ReFocus owns the lifetime of its bundled, separately
@@ -179,7 +212,7 @@ are installed through one event handler that subscribes to both event types.
 
 Website limits are opt-in and use browser-specific Apple Events for the
 installed Google Chrome, Brave, and Safari apps. Only the frontmost tab counts;
-the default five-minute allowance is a shared rolling 60-minute budget across
+the default five-minute allowance is shared per Dhaka clock hour across
 those browsers and all their profiles. Rules may match a whole host or a URL
 path (for example, `youtube.com/shorts` matches Shorts pages and descendants,
 not ordinary YouTube pages). Background tabs and unlisted URLs do not count.

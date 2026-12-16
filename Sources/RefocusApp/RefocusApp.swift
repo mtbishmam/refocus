@@ -1,4 +1,6 @@
 import AppKit
+import Darwin
+import OSLog
 import SwiftUI
 
 @MainActor
@@ -9,6 +11,43 @@ private enum ReFocusRuntime {
 }
 
 @main
+enum ReFocusEntry {
+    @MainActor
+    static func main() {
+        let logger = Logger(subsystem: "com.mtbishmam.refocus", category: "Startup")
+        // Take the lease before SwiftUI can create AppModel, open the local
+        // database, or start a second menu, browser monitor or helper.
+        guard let fd = acquireInstanceLease() else {
+            logger.info("Skipped launching a second ReFocus instance")
+            return
+        }
+        defer { if fd >= 0 { Darwin.close(fd) } }
+        ReFocusApplication.main()
+    }
+
+    @MainActor
+    private static func acquireInstanceLease() -> Int32? {
+        func fallback() -> Int32? {
+            let alreadyRunning = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mtbishmam.refocus")
+                .contains { $0.processIdentifier != getpid() && !$0.isTerminated }
+            return alreadyRunning ? nil : -1
+        }
+        let files = FileManager.default
+        guard let support = try? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                           appropriateFor: nil, create: true) else { return fallback() }
+        let directory = support.appendingPathComponent("ReFocus", isDirectory: true)
+        do { try files.createDirectory(at: directory, withIntermediateDirectories: true) }
+        catch { return fallback() }
+        let path = directory.appendingPathComponent("instance.lock").path
+        let fd = Darwin.open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return fallback() }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return fd }
+        let lockError = errno
+        Darwin.close(fd)
+        return lockError == EWOULDBLOCK ? nil : fallback()
+    }
+}
+
 struct ReFocusApplication: App {
     @NSApplicationDelegateAdaptor(ReFocusAppDelegate.self) private var appDelegate
 

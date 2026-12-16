@@ -104,11 +104,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var browserLimitActiveDomain: String?
     @Published private(set) var browserLimitSampledAt = Date()
     @Published private(set) var browserLimitAvailableAt: Date?
+    @Published private(set) var browserLimitBudgetSeconds = BrowserLimitSettings.default.limitSeconds
+    @Published private(set) var browserExtensionsRemaining = 0
+    @Published private(set) var isGrantingBrowserExtension = false
+    @Published private(set) var browserExtensionIssue: String?
     @Published private(set) var browserLimitStatus = "Website limits are off; no browser URLs are being read."
     @Published private(set) var closedBrowserTabs: [ClosedBrowserTab] = []
     @Published private(set) var refocusPlusEnabled = UserDefaults.standard.bool(forKey: "refocus.plus.enabled")
+    @Published private(set) var refocusPlusAIEnabled = UserDefaults.standard.bool(forKey: "refocus.plus.ai.enabled")
+    @Published private(set) var refocusPlusAIStatus = "Waiting for an active browser tab."
     @Published private(set) var entertainmentStartedAt: Date?
     @Published private(set) var entertainmentStatus: String?
+    @Published private(set) var entertainmentAppIssue: String?
     private static func loadEntertainmentRules() -> BrowserLimitSettings {
         BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules
             + (UserDefaults.standard.stringArray(forKey: "refocus.plus.additionalRules") ?? []))
@@ -117,15 +124,17 @@ final class AppModel: ObservableObject {
     private var entertainmentRules = AppModel.loadEntertainmentRules()
     var entertainmentRuleSummary: String { entertainmentRules.trackedDomains.joined(separator: ", ") }
     private let entertainmentNotice = EntertainmentNotice()
+    private let browserExtensionNotice = BrowserExtensionNotice()
+    private let entertainmentAppMonitor = EntertainmentAppMonitor()
     var voiceShortcutChangeHandler: ((VoiceShortcutPreset) -> Void)?
     private var pendingVoiceRecording: (id: String, url: URL, recordedAt: Date)?
     private var voiceTranscriptionTask: Task<Void, Never>?
     private let audioTranscriptionClient = OpenAIAudioTranscriptionClient()
     @Published var cloudPairingToken = ""
-    @Published var cloudSyncPaired = CloudCredentials.load() != nil
+    @Published var cloudSyncPaired = false
     @Published var isConnectingCloud = false
     @Published var cloudConnectionMessage: String?
-    @Published var cloudSyncStatus = CloudCredentials.load() != nil ? "Ready" : "Local only"
+    @Published var cloudSyncStatus = "Checking pairing"
     @Published var cloudSyncPendingCount = 0
     @Published var cloudSyncLastSuccess: Date?
     @Published var cloudSyncIssue: String?
@@ -136,7 +145,7 @@ final class AppModel: ObservableObject {
     @Published var aiIsResponding = false
     @Published var aiStatus = "Ready"
     @Published var openAIKeyDraft = ""
-    @Published var openAIKeyConfigured = OpenAIKeychain.load() != nil
+    @Published var openAIKeyConfigured = false
     @Published private(set) var openAIModel = "gpt-5.4-mini"
     @Published var aiPreferencesDraft = ReFocusAIPreferences.defaultDocument
     @Published private(set) var aiDailyUsage = AITokenUsage.zero
@@ -185,6 +194,7 @@ final class AppModel: ObservableObject {
     }()
     private lazy var overlayController = BreakOverlayController()
     private let openAIClient = OpenAIResponsesClient()
+    private var openAIKeyProbe: Task<Void, Never>?
 
     init() {
         // ReFocus deliberately uses one fast, tool-capable model. Persist the
@@ -199,10 +209,19 @@ final class AppModel: ObservableObject {
         configureLocalStorage()
         refreshLoginStatus()
         startTicker()
+        // A changed app signature can make macOS wait for Keychain approval.
+        // Do not delay the local ticker and curfew on that optional service.
+        // The cloud sync worker already loads its credentials off MainActor.
+        openAIKeyProbe = Task { [weak self] in
+            let configured = await Task.detached { OpenAIKeychain.load() != nil }.value
+            guard !Task.isCancelled else { return }
+            self?.openAIKeyConfigured = configured
+        }
     }
 
     deinit {
         ticker?.cancel()
+        openAIKeyProbe?.cancel()
         browserLimitTask?.cancel()
         cloudSyncTicker?.cancel()
         aiResponseTask?.cancel()
@@ -221,6 +240,7 @@ final class AppModel: ObservableObject {
         do {
             if !openAIKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 try OpenAIKeychain.save(openAIKeyDraft)
+                openAIKeyProbe?.cancel()
                 openAIKeyDraft = ""
                 openAIKeyConfigured = true
             }
@@ -250,7 +270,7 @@ final class AppModel: ObservableObject {
         }
         let settings = BrowserLimitSettings(
             enabled: browserLimitSettings.enabled,
-            minutesPerRollingHour: browserLimitSettings.minutesPerRollingHour,
+            minutesPerHour: browserLimitSettings.minutesPerHour,
             trackedDomains: domains
         )
         Task { [weak self] in
@@ -273,14 +293,67 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    var isCurfewActive: Bool { refocusPlusEnabled && RefocusPlusPolicy.isCurfew(at: Date()) }
+    func extendBrowserLimit(offeredUntil: Date? = nil) {
+        guard browserLimitSettings.enabled, browserExtensionsRemaining > 0,
+              !isGrantingBrowserExtension, let browserLimitMonitor else { return }
+        isGrantingBrowserExtension = true
+        browserExtensionIssue = nil
+        Task { [weak self] in
+            guard let self else { return }
+            defer { isGrantingBrowserExtension = false }
+            do {
+                _ = try await browserLimitMonitor.grantExtension(offeredUntil: offeredUntil)
+            } catch {
+                browserExtensionIssue = "Could not add extension: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func captureYouTubeTitleForPreview() async throws -> String {
+        guard let browserLimitMonitor else { throw OpenAIChatError.api("Browser support isn’t ready. Try opening ReFocus again.") }
+        return try await browserLimitMonitor.captureYouTubeTitle()
+    }
+
+    func previewYouTubeTitle(_ title: String) async throws -> YouTubeTitlePreview.Result {
+        let requestedAt = Date()
+        let result = try await openAIClient.previewYouTubeTitle(title, model: openAIModel)
+        await recordBrowserAIUsage(result, requestedAt: requestedAt)
+        return result
+    }
+
+    private func classifyPageForPlusAI(_ page: BrowserAIPage) async throws -> YouTubeTitlePreview.Result {
+        let requestedAt = Date()
+        let result = try await openAIClient.classifyActivePage(page, model: openAIModel)
+        await recordBrowserAIUsage(result, requestedAt: requestedAt)
+        return result
+    }
+
+    private func recordBrowserAIUsage(_ result: YouTubeTitlePreview.Result, requestedAt: Date) async {
+        if let usage = result.usage, usage.totalTokens > 0, let worker,
+           let daily = try? await worker.recordAIUsage(promptID: UUID(), on: requestedAt, usage: usage),
+           WallClock.dhakaCalendar().isDate(requestedAt, inSameDayAs: Date()) {
+            aiDailyUsage = daily
+        }
+    }
+
+    private var canUsePlusAI: Bool { refocusPlusEnabled && refocusPlusAIEnabled && openAIKeyConfigured }
+
+    private static let isInstalledCopy = Bundle.main.bundleURL.resolvingSymlinksInPath().path == "/Applications/ReFocus.app"
+    var canRegisterLaunchAtLogin: Bool { Self.isInstalledCopy }
+
+    func setRefocusPlusAIEnabled(_ enabled: Bool) {
+        guard !enabled || (refocusPlusEnabled && openAIKeyConfigured) else { return }
+        refocusPlusAIEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "refocus.plus.ai.enabled")
+        refocusPlusAIStatus = "Waiting for an active browser tab."
+    }
 
     func setRefocusPlusEnabled(_ enabled: Bool) {
         guard enabled != refocusPlusEnabled else { return }
         refocusPlusEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "refocus.plus.enabled")
         if enabled {
-            if SMAppService.mainApp.status == .notRegistered {
+            if canRegisterLaunchAtLogin, SMAppService.mainApp.status == .notRegistered {
                 do { try SMAppService.mainApp.register() }
                 catch { errorMessage = "ReFocus Plus is enabled, but couldn’t register for login: \(error.localizedDescription)" }
             }
@@ -308,7 +381,11 @@ final class AppModel: ObservableObject {
             browserLimitStatus = "That saved tab does not contain a valid web URL."
             return
         }
-        NSWorkspace.shared.open(url)
+        Task { [weak self] in
+            guard let self else { return }
+            await browserLimitMonitor?.allowAIReopen(url: tab.url)
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func pasteOpenAIKey() {
@@ -326,6 +403,7 @@ final class AppModel: ObservableObject {
     }
 
     func removeOpenAIKey() {
+        openAIKeyProbe?.cancel()
         OpenAIKeychain.remove()
         openAIKeyDraft = ""
         openAIKeyConfigured = false
@@ -1137,7 +1215,6 @@ final class AppModel: ObservableObject {
     }
 
     func stopWork() {
-        guard !isCurfewActive else { return }
         guard overlayController.mode != .planningGate else {
             errorMessage = planGateMessage
             return
@@ -1151,7 +1228,6 @@ final class AppModel: ObservableObject {
     }
 
     func takeOverlayBreak(minutes: Int) {
-        guard !isCurfewActive else { return }
         let nextScreenBreakAt = snapshot.phase == .focus && snapshot.phaseEnd > now
             ? snapshot.phaseEnd
             : nil
@@ -1197,10 +1273,8 @@ final class AppModel: ObservableObject {
                 guard Date() < releaseEnd else { return }
                 self.overlayPauseUntil = releaseEnd
                 self.isArmed = true
-                if !self.isCurfewActive {
-                    self.overlayController.hide()
-                    self.isBreakVisible = false
-                }
+                self.overlayController.hide()
+                self.isBreakVisible = false
             } catch {
                 self.isStartingUnplannedWorkBlock = false
                 self.errorMessage = "Could not start unplanned work: \(error.localizedDescription)"
@@ -2499,6 +2573,7 @@ final class AppModel: ObservableObject {
     }
 
     func toggleLaunchAtLogin() {
+        guard canRegisterLaunchAtLogin else { return }
         do {
             if launchAtLogin {
                 try SMAppService.mainApp.unregister()
@@ -2642,13 +2717,15 @@ final class AppModel: ObservableObject {
             }
         }
 
-        if refocusPlusEnabled && RefocusPlusPolicy.isCurfew(at: date) {
-            if overlayController.mode != .curfew { overlayController.showCurfew(model: self) }
-            if !isBreakVisible { isBreakVisible = true }
-            return
-        } else if overlayController.mode == .curfew {
-            overlayController.hide()
-            if isBreakVisible { isBreakVisible = false }
+        let restriction = refocusPlusEnabled
+            ? RefocusPlusPolicy.phase(at: date, startedAt: entertainmentStartedAt).appRestriction
+            : nil
+        entertainmentAppMonitor.enforce(restriction, at: date) { [weak self] issue in
+            guard let self else { return }
+            let effectiveIssue = refocusPlusEnabled
+                && RefocusPlusPolicy.phase(at: Date(), startedAt: entertainmentStartedAt).appRestriction != nil
+                ? issue : nil
+            if entertainmentAppIssue != effectiveIssue { entertainmentAppIssue = effectiveIssue }
         }
 
         if let pauseUntil = overlayPauseUntil {
@@ -3098,7 +3175,18 @@ final class AppModel: ObservableObject {
 
     private func startBrowserLimitMonitor(using worker: VaultWorker) {
         browserLimitTask?.cancel()
-        let monitor = BrowserLimitMonitor(worker: worker) { [weak self] state in
+        let monitor = BrowserLimitMonitor(
+            worker: worker,
+            canUsePlusAI: { [weak self] in self?.canUsePlusAI == true },
+            classifyPage: { [weak self] page in
+                guard let self, await self.canUsePlusAI else { throw CancellationError() }
+                return try await self.classifyPageForPlusAI(page)
+            },
+            onAIStatus: { [weak self] status in
+                guard let self, canUsePlusAI, refocusPlusAIStatus != status else { return }
+                refocusPlusAIStatus = status
+            }
+        ) { [weak self] state in
             guard let self else { return }
             if browserLimitUsageSeconds != state.usedSeconds || browserLimitActiveDomain != state.activeDomain {
                 browserLimitUsageSeconds = state.usedSeconds
@@ -3108,6 +3196,11 @@ final class AppModel: ObservableObject {
                 browserLimitSampledAt = state.sampledAt
             }
             if browserLimitAvailableAt != state.availableAt { browserLimitAvailableAt = state.availableAt }
+            if browserLimitBudgetSeconds != state.limitSeconds { browserLimitBudgetSeconds = state.limitSeconds }
+            if browserExtensionsRemaining != state.extensionsRemaining { browserExtensionsRemaining = state.extensionsRemaining }
+            browserExtensionNotice.update(until: state.extensionOfferDeadline) { [weak self] deadline in
+                self?.extendBrowserLimit(offeredUntil: deadline)
+            }
             if browserLimitStatus != state.message { browserLimitStatus = state.message }
             if closedBrowserTabs != state.closedTabs { closedBrowserTabs = state.closedTabs }
             if entertainmentStartedAt != state.entertainmentStartedAt { entertainmentStartedAt = state.entertainmentStartedAt }
@@ -3122,14 +3215,14 @@ final class AppModel: ObservableObject {
                 let settings = try await worker.loadBrowserLimitSettings()
                 self?.browserLimitSettings = settings
                 self?.browserLimitDomainsDraft = settings.trackedDomains.joined(separator: ", ")
-                await monitor.prepare()
                 await monitor.configure(settings)
+                await monitor.prepare()
                 while !Task.isCancelled {
                     guard let self else { return }
                     let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                     await monitor.poll(frontmostBundleID: bundleID, plusEnabled: self.refocusPlusEnabled,
                                        entertainmentRules: self.entertainmentRules)
-                    try await Task.sleep(for: .seconds(2))
+                    try await Task.sleep(for: .seconds(await monitor.nextPollDelay()))
                 }
             } catch {
                 self?.browserLimitStatus = "Could not start browser limits: \(error.localizedDescription)"
@@ -3152,7 +3245,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshLoginStatus() {
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        launchAtLogin = canRegisterLaunchAtLogin && SMAppService.mainApp.status == .enabled
     }
 
     private func reloadStreakSummaries() {

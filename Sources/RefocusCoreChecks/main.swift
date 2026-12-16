@@ -85,6 +85,16 @@ do {
         twin.systemID = 24
         try expect(WorkspacePolicy.windowMatches([original], [replacement, twin], sameProcess: false).isEmpty,
                    "An ambiguous inactive window was selected")
+        var secondSlot = original
+        secondSlot.spaces = [12]
+        twin.spaces = [14]
+        try expect(WorkspacePolicy.windowMatches([original, secondSlot], [twin, replacement], sameProcess: false,
+                                                destinations: [0: 9, 1: 14]) == [0: 1, 1: 0],
+                   "Identical frames on different mapped Desktops couldn't be matched")
+        twin.spaces = [9]
+        try expect(WorkspacePolicy.windowMatches([original, secondSlot], [replacement, twin], sameProcess: false,
+                                                destinations: [0: 9, 1: 14]).isEmpty,
+                   "Desktop matching guessed between indistinguishable windows")
     }
     try check("Workspace remaps existing Desktops and clamps windows after a display disconnects") {
         let external = WorkspaceDisplay(id: "External", usableFrame: CGRect(x: 1500, y: -100, width: 1920, height: 1000))
@@ -151,6 +161,40 @@ do {
         try archive.export(profile, to: export)
         let imported = try archive.importProfile(from: export)
         try expect(imported.id != profile.id && imported.snapshot == first, "Import reused the profile ID or lost the snapshot")
+    }
+    try check("Workspace hourly captures rotate only automatic slots") {
+        try expect(WorkspacePolicy.captureIntervals == [3600, 10800, 21600]
+                   && WorkspacePolicy.captureInterval(60) == 21600
+                   && WorkspacePolicy.captureInterval(10800) == 10800, "Invalid interval or legacy migration")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-workspace-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = WorkspaceArchive(directory: dir)
+        func makeSnapshot(_ offset: Int) -> WorkspaceSnapshot {
+            var item = WorkspaceSnapshot(boot: nil, displays: [], spaces: [], frontmost: nil, apps: [
+                .init(bundleID: "md.obsidian")
+            ])
+            item.capturedAt = Date(timeIntervalSince1970: Double(100_000 + offset))
+            return item
+        }
+        let manual = makeSnapshot(0)
+        let named = WorkspaceProfile(name: "Original Layout", snapshot: makeSnapshot(1))
+        try archive.saveProfiles([named])
+        let withProfile = try archive.automaticCapacity(retention: 12)
+        try expect(withProfile == 11, "A protected profile did not reserve a slot")
+        try archive.save(manual, retention: 12)
+        let autos = (2...13).map(makeSnapshot)
+        for snapshot in autos { try archive.save(snapshot, retention: 12, automatic: true) }
+        let history = try archive.recent()
+        try expect(history == Array(autos.suffix(10).reversed()) + [manual], "Only the oldest automatic snapshots should rotate")
+        try archive.pruneAutomatic(retention: 2)
+        let protectedHistory = try archive.recent()
+        let savedProfiles = try archive.profiles()
+        try expect(protectedHistory == [manual] && savedProfiles.first?.id == named.id && savedProfiles.first?.snapshot == named.snapshot,
+                   "Reducing capacity removed protected data")
+        do {
+            try archive.save(makeSnapshot(14), retention: 2, automatic: true)
+            throw CheckFailure.failed("Automatic save should not displace protected snapshots")
+        } catch WorkspaceArchive.Failure.noAutomaticSlots {}
     }
     try check("Browser workspace recovery adds only missing ordinary URLs") {
         let watch = "https://www.youtube.com/watch?v=example"
@@ -1878,20 +1922,48 @@ do {
         )
         try expect(rows.first?.changes.contains(.metadata) == true, "Description change was absent from Diff")
     }
-    try check("ReFocus Plus spans midnight, ends after six hours and resets only at 06:00 Dhaka") {
+    try check("ReFocus Plus spans midnight, ends after six hours and resets only at 08:00 Dhaka") {
         let start = try date("2026-12-13 19:00:00")
         let midnight = try date("2026-12-14 00:00:00")
         let end = try date("2026-12-14 01:00:00")
         let curfew = try date("2026-12-14 02:00:00")
-        let reset = try date("2026-12-14 06:00:00")
+        let oldReset = try date("2026-12-14 06:00:00")
+        let reset = try date("2026-12-14 08:00:00")
         let phase = RefocusPlusPolicy.phase(at:startedAt:)
         try expect(phase(midnight, start) == .entertainment(until: end), "Midnight cut or restarted a session")
         try expect(phase(end, start) == .finished(until: reset), "Expired session could be restarted early")
         try expect(phase(curfew, start) == .curfew(until: reset), "Curfew did not override session")
         try expect(phase(curfew.addingTimeInterval(-1), curfew.addingTimeInterval(-3_600)) == .entertainment(until: curfew),
                    "Late session was not clipped to curfew")
-        try expect(phase(reset.addingTimeInterval(-1), nil) == .curfew(until: reset), "Curfew lifted early")
-        try expect(phase(reset, start) == .ready, "Curfew and session did not reset at 06:00")
+        try expect(phase(oldReset, start) == .curfew(until: reset)
+                   && phase(reset.addingTimeInterval(-1), nil) == .curfew(until: reset), "Curfew lifted early")
+        try expect(phase(reset, start) == .ready, "Curfew and session did not reset at 08:00")
+        try expect(phase(reset, reset) == .entertainment(until: reset.addingTimeInterval(6 * 3_600)),
+                   "A session starting at reset should have six hours")
+    }
+    try check("Plus app enforcement targets Stremio after session expiry and adds Discord only during curfew") {
+        let start = try date("2026-12-13 18:00:00")
+        let finished = try date("2026-12-14 00:00:00")
+        let curfew = try date("2026-12-14 02:00:00")
+        let reset = try date("2026-12-14 08:00:00")
+        let earliestExpiry = try date("2026-12-14 14:00:00")
+        let phase = RefocusPlusPolicy.phase(at:startedAt:)
+        try expect(phase(start, nil).appRestriction == nil && phase(start, start).appRestriction == nil,
+                   "Apps must not be quit when ready or during an active session")
+        let spent = phase(finished, start).appRestriction
+        try expect(spent?.kind.bundleIDs == ["com.westbridge.stremio5-mac"] && spent?.deadline == reset,
+                   "Only Stremio should be quit at session expiry")
+        let night = phase(curfew, nil).appRestriction
+        try expect(night?.kind.bundleIDs == ["com.westbridge.stremio5-mac", "com.hnc.Discord"] && night?.deadline == reset,
+                   "Curfew must quit both apps even when no session ran")
+        let scope = RefocusPlusPolicy.helperQuitScope(at:)
+        try expect(scope(finished) == .entertainmentLimit
+                   && scope(curfew.addingTimeInterval(-1)) == .entertainmentLimit
+                   && scope(curfew) == .nightCurfew && scope(reset.addingTimeInterval(-1)) == .nightCurfew,
+                   "The helper must never touch Discord outside curfew")
+        try expect(scope(reset) == nil && scope(earliestExpiry.addingTimeInterval(-1)) == nil
+                   && scope(earliestExpiry) == .entertainmentLimit && phase(reset, start).appRestriction == nil,
+                   "Enforcement must stop at the reset, including an in-flight force quit")
     }
     try check("ReFocus Plus persists one session locally through reopen and refuses curfew starts") {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-plus-\(UUID().uuidString)")
@@ -1902,16 +1974,19 @@ do {
         let curfew = try date("2026-12-13 03:00:00")
         let start = try date("2026-12-13 19:00:00")
         let expired = try date("2026-12-14 01:20:00")
-        let reset = try date("2026-12-14 06:00:00")
+        let reset = try date("2026-12-14 08:00:00")
+        let deniedBeforeResetAt = try date("2026-12-14 07:59:59")
         let deniedCurfew = try store.startEntertainmentIfReady(at: curfew)
         let first = try store.startEntertainmentIfReady(at: start)
         let reopened = try RefocusStore(databaseURL: url, calendar: calendar)
         let persisted = try reopened.entertainmentStartedAt()
         let deniedActive = try reopened.startEntertainmentIfReady(at: start.addingTimeInterval(60))
         let deniedExpired = try reopened.startEntertainmentIfReady(at: expired)
+        let deniedBeforeReset = try reopened.startEntertainmentIfReady(at: deniedBeforeResetAt)
         let next = try reopened.startEntertainmentIfReady(at: reset)
         try expect(deniedCurfew == nil && first == start && persisted == start, "Session did not persist or began during curfew")
-        try expect(deniedActive == nil && deniedExpired == nil && next == reset, "Session restarted before reset")
+        try expect(deniedActive == nil && deniedExpired == nil && deniedBeforeReset == nil && next == reset,
+                   "Session restarted before reset or was still locked at 08:00")
     }
     try check("Entertainment rules stay compact and cover the configured sites without unrelated sites") {
         let sites = BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules)
@@ -1928,24 +2003,143 @@ do {
             try expect(sites.trackedRule(for: url) == nil, "Unrelated URL matched \(url)")
         }
     }
-    try check("Social cooldown finds the first returning second of a shared rolling budget") {
-        let now = try date("2026-12-13 18:10:00")
+    try check("Plus AI uses sites beyond the default list without sharing opaque URLs") {
+        let video = BrowserAIPage(url: "https://www.youtube.com/watch?v=secret#fragment", title: "Linear Algebra - YouTube")
+        try expect(video?.url == "https://www.youtube.com/watch" && video?.title == "Linear Algebra",
+                   "Expected a route hint and title but no query or fragment")
+        let other = BrowserAIPage(url: "https://video.example.org/docs/signed-share-id", title: "Intro")
+        try expect(other?.url == "https://video.example.org/docs", "Expected host matching outside the defaults")
+        let opaque = BrowserAIPage(url: "https://wiki.example.org/user-private-workspace?id=secret", title: "My work")
+        try expect(opaque?.url == "https://wiki.example.org", "An unrecognized path must not be sent")
+        for excluded in ["file:///Users/local/private.html", "chrome://settings", "http://127.0.0.1/activity",
+                         "http://router.local/config", "https://me:hunter2@example.org",
+                         "https://example.org/account/reset?token=secret"] {
+            try expect(BrowserAIPage(url: excluded, title: "Sensitive") == nil, "Eligible private URL: \(excluded)")
+        }
+    }
+    try check("YouTube title preview samples only video pages and bounds the title") {
+        try expect(YouTubeTitlePreview.videoTitle(url: "https://www.youtube.com/watch?v=123", title: "  Binary   Search - YouTube") == "Binary Search",
+                   "A YouTube video title was not captured and normalized")
+        try expect(YouTubeTitlePreview.videoTitle(url: "https://m.youtube.com/shorts/123", title: "A Short") == "A Short",
+                   "Shorts should be eligible for the YouTube dry run")
+        let excluded = ["https://youtube.com/", "https://youtube.com/watchlater",
+                        "https://www.facebook.com/watch", "https://instagram.com/reels",
+                        "https://youtube.com.example.com/watch?v=123"]
+        try expect(excluded.allSatisfy { YouTubeTitlePreview.videoTitle(url: $0, title: "Unrelated") == nil },
+                   "An unrelated website or page was captured")
+        try expect(YouTubeTitlePreview.normalizedTitle("YouTube") == nil
+                   && YouTubeTitlePreview.normalizedTitle(String(repeating: "x", count: 1_000))?.count == 256,
+                   "Generic titles or oversized titles were not handled")
+    }
+    try check("YouTube title preview accepts an exact completed verdict and keeps on uncertainty") {
+        func result(status: String, content: [[String: String]]) throws -> YouTubeTitlePreview.Result {
+            try YouTubeTitlePreview.decodeResponse(JSONSerialization.data(withJSONObject: [
+                "status": status,
+                "output": [["type": "message", "content": content]],
+                "usage": ["input_tokens": 70, "output_tokens": 3, "total_tokens": 73],
+            ]))
+        }
+        let distracting = ["type": "output_text", "text": "distracting"]
+        let completed = try result(status: "completed", content: [distracting])
+        try expect(completed.verdict == .distracting && completed.usage?.totalTokens == 73,
+                   "The preview lost its verdict or API token usage")
+        let incomplete = try result(status: "incomplete", content: [distracting])
+        let invalid = try result(status: "completed", content: [["type": "output_text", "text": "not distracting"]])
+        let refusal = try result(status: "completed", content: [distracting, ["type": "refusal"]])
+        try expect(incomplete.verdict == .unsure && invalid.verdict == .unsure && refusal.verdict == .unsure,
+                   "Incomplete, malformed, or refused output must not suggest closing")
+    }
+    try check("Social limit offers one 15-second grace, then closes unless an extension is granted") {
+        let now = try date("2026-12-16 13:00:00")
+        var prompt = BrowserExtensionPrompt()
+        try expect(prompt.decision(at: now, extensionsRemaining: 0) == .close,
+                   "An exhausted extension allowance must not delay closure")
+        let deadline = now.addingTimeInterval(15)
+        try expect(prompt.decision(at: now, extensionsRemaining: 3) == .offer(until: deadline),
+                   "Available extensions should open a 15-second prompt")
+        try expect(prompt.decision(at: now.addingTimeInterval(3), extensionsRemaining: 3) == .offer(until: deadline),
+                   "Moving between tracked tabs must not renew the prompt")
+        try expect(prompt.canAccept(until: deadline, at: now.addingTimeInterval(14))
+                   && !prompt.canAccept(until: deadline, at: deadline)
+                   && !prompt.canAccept(until: deadline.addingTimeInterval(1), at: now),
+                   "Accept only the current offer before its deadline")
+        try expect(prompt.decision(at: deadline, extensionsRemaining: 3) == .close
+                   && prompt.decision(at: deadline.addingTimeInterval(10), extensionsRemaining: 3) == .close,
+                   "An ignored prompt must not reopen on later polls in the same cooldown")
+        prompt.reset()
+        try expect(prompt.decision(at: deadline, extensionsRemaining: 2) == .offer(until: deadline.addingTimeInterval(15)),
+                   "A newly exhausted budget should get a new offer")
+        prompt.reset()
+        let reset = now.addingTimeInterval(2)
+        try expect(prompt.decision(at: now, extensionsRemaining: 3, resetAt: reset) == .offer(until: reset)
+                   && !prompt.canAccept(until: reset, at: reset),
+                   "An old-hour offer must not use an extension in the new hour")
+    }
+    try check("Three social extensions persist until the next Dhaka clock hour") {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-social-extensions-\(UUID())")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let db = temp.appendingPathComponent("refocus.sqlite3")
+        let store = try RefocusStore(databaseURL: db, calendar: calendar)
+        let now = try date("2026-12-16 12:05:00")
+        let reset = try date("2026-12-16 13:00:00")
+        let session = BrowserUsageSession(
+            host: "instagram.com", browserBundleID: "com.brave.Browser", browserName: "Brave",
+            startedAt: now.addingTimeInterval(-300), lastSeenAt: now, endedAt: now
+        )
+        try store.beginBrowserUsageSession(session)
+        let before = try store.browserUsageBudget(at: now, limitSeconds: 300)
+        try expect(before.used == 300 && before.availableAt == reset && before.extensionsRemaining == 3,
+                   "The five-minute base budget should be in cooldown until 13:00")
+        let first = try store.grantBrowserUsageExtension(at: now)
+        let resumed = try store.browserUsageBudget(at: now, limitSeconds: 300)
+        try expect(first && resumed.limitSeconds - resumed.used == 300 && resumed.availableAt == nil,
+                   "One extension should immediately release five more minutes from cooldown")
+        let second = try store.grantBrowserUsageExtension(at: now.addingTimeInterval(30))
+        let third = try store.grantBrowserUsageExtension(at: now.addingTimeInterval(60))
+        let reopened = try RefocusStore(databaseURL: db, calendar: calendar)
+        let denied = try reopened.grantBrowserUsageExtension(at: reset.addingTimeInterval(-1))
+        let full = try reopened.browserUsageBudget(at: reset.addingTimeInterval(-1), limitSeconds: 300)
+        try expect(second && third && !denied && full.limitSeconds == 1_200 && full.extensionsRemaining == 0,
+                   "Three grants should persist after restart, with no fourth grant")
+        let expired = try reopened.browserUsageBudget(at: reset, limitSeconds: 300)
+        let renewed = try reopened.grantBrowserUsageExtension(at: reset)
+        let newHour = try reopened.browserUsageBudget(at: reset, limitSeconds: 300)
+        try expect(expired.used == 0 && expired.extensionsRemaining == 3 && expired.limitSeconds == 300
+                   && expired.availableAt == nil && renewed && newHour.extensionsRemaining == 2,
+                   "All three grants and the base allowance should reset precisely at 13:00")
+    }
+    try check("An active session crossing a Dhaka hour counts only its new-hour portion") {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-social-hour-\(UUID())")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let store = try RefocusStore(databaseURL: temp.appendingPathComponent("refocus.sqlite3"), calendar: calendar)
+        let boundary = try date("2026-12-16 00:00:00")
         let first = BrowserUsageSession(
             host: "instagram.com", browserBundleID: "com.brave.Browser", browserName: "Brave",
-            startedAt: now.addingTimeInterval(-1_800), lastSeenAt: now.addingTimeInterval(-1_620),
-            endedAt: now.addingTimeInterval(-1_620)
+            startedAt: boundary.addingTimeInterval(-400), lastSeenAt: boundary.addingTimeInterval(-220)
         )
         let active = BrowserUsageSession(
             host: "youtube.com", browserBundleID: "com.google.Chrome", browserName: "Chrome",
-            startedAt: now.addingTimeInterval(-120), lastSeenAt: now.addingTimeInterval(-2)
+            startedAt: boundary.addingTimeInterval(-150), lastSeenAt: boundary.addingTimeInterval(-2)
         )
-        let unlock = BrowserUsagePolicy.nextAvailableAt(
-            in: [first, active], windowSeconds: 3_600, now: now, limitSeconds: 300,
-            usedSeconds: 300, activeSessionID: active.id
-        )
-        try expect(unlock == now.addingTimeInterval(1_801), "Cooldown did not age out the oldest second")
-        try expect(BrowserUsagePolicy.nextAvailableAt(in: [first], windowSeconds: 3_600, now: now,
-                      limitSeconds: 300, usedSeconds: 180) == nil, "A usable budget should not be cooling down")
+        try store.beginBrowserUsageSession(first)
+        try store.finishBrowserUsageSession(first.id, at: first.lastSeenAt)
+        try store.beginBrowserUsageSession(active)
+        let previous = try store.browserUsageBudget(at: boundary.addingTimeInterval(-1), activeSessionID: active.id, limitSeconds: 300)
+        let current = try store.browserUsageBudget(at: boundary.addingTimeInterval(45), activeSessionID: active.id, limitSeconds: 300)
+        try expect(previous.used == 329 && previous.availableAt == boundary,
+                   "Combined prior-hour usage should remain blocked until midnight")
+        try expect(current.used == 45 && current.availableAt == nil,
+                   "The continuing tab should count only its 45 seconds after midnight")
+    }
+    try check("Fixed hourly limits keep the existing persisted minutes setting") {
+        let data = Data(#"{"enabled":true,"minutesPerRollingHour":7,"trackedDomains":["facebook.com"]}"#.utf8)
+        let settings = try JSONDecoder().decode(BrowserLimitSettings.self, from: data)
+        let encoded = try JSONEncoder().encode(settings)
+        try expect(settings.enabled && settings.minutesPerHour == 7 && settings.limitSeconds == 420
+                   && String(decoding: encoded, as: UTF8.self).contains("\"minutesPerRollingHour\":7"),
+                   "The update must preserve the prior saved allowance")
     }
     try check("Screen-break skips are durable and idempotent per six-hour block") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-break-skips-\(UUID().uuidString)")
@@ -2170,7 +2364,7 @@ do {
         let databaseURL = temporary.appendingPathComponent("refocus.sqlite3")
         let store = try RefocusStore(databaseURL: databaseURL, calendar: calendar)
         let settings = BrowserLimitSettings(
-            enabled: true, minutesPerRollingHour: 5,
+            enabled: true, minutesPerHour: 5,
             trackedDomains: ["facebook.com", "instagram.com", "youtube.com/shorts"]
         )
         try store.saveBrowserLimitSettings(settings)

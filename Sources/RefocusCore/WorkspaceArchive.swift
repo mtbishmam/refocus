@@ -16,8 +16,13 @@ public struct WorkspaceArchive {
     private var profilesFile: URL { directory.appendingPathComponent("Profiles.json") }
 
     public enum Failure: LocalizedError {
-        case invalid
-        public var errorDescription: String? { "The workspace file is empty, invalid, too large, or from an unsupported version." }
+        case invalid, noAutomaticSlots
+        public var errorDescription: String? {
+            switch self {
+            case .invalid: "The workspace file is empty, invalid, too large, or from an unsupported version."
+            case .noAutomaticSlots: "Saved layouts fill all snapshot slots. Increase the limit to allow automatic saves."
+            }
+        }
     }
 
     public func recent() throws -> [WorkspaceSnapshot] {
@@ -29,19 +34,40 @@ public struct WorkspaceArchive {
         }
     }
 
-    public func save(_ snapshot: WorkspaceSnapshot, retention: Int) throws {
+    public func save(_ snapshot: WorkspaceSnapshot, retention: Int, automatic: Bool = false) throws {
         guard Self.isValid(snapshot) else { throw Failure.invalid }
         try prepare()
+        if automatic, try automaticCapacity(retention: retention) == 0 { throw Failure.noAutomaticSlots }
         let millis = Int64(snapshot.capturedAt.timeIntervalSince1970 * 1_000)
-        let filename = "\(millis)-\(snapshot.id.uuidString).json"
+        let filename = "\(millis)-\(snapshot.id.uuidString)\(automatic ? "-automatic" : "").json"
         try write(snapshot, to: history.appendingPathComponent(filename))
-        // Only prune after the new snapshot is durable; never remove the one
-        // just saved even if the wall clock moved backwards.
-        let candidates = try historyFiles().filter { $0.lastPathComponent != filename }
-        for url in candidates.dropFirst(max(1, min(50, retention)) - 1) {
-            try? FileManager.default.removeItem(at: url)
-        }
+        // If the clock moved backwards, still retain the just-written capture.
+        try pruneAutomatic(retention: retention, keeping: automatic ? filename : nil)
     }
+
+    public func automaticCapacity(retention: Int) throws -> Int {
+        try prepare()
+        return try automaticCapacity(retention: retention, files: historyFiles())
+    }
+
+    private func automaticCapacity(retention: Int, files: [URL]) throws -> Int {
+        // History from versions that didn't distinguish manual and automatic
+        // saves is protected. There is no safe way to infer its provenance.
+        let protected = files.count(where: { !Self.isAutomatic($0) }) + (try profiles()).count
+        return max(0, min(50, retention) - protected)
+    }
+
+    public func pruneAutomatic(retention: Int, keeping filename: String? = nil) throws {
+        try prepare()
+        let files = try historyFiles()
+        let capacity = try automaticCapacity(retention: retention, files: files)
+        let automatic = files.filter(Self.isAutomatic)
+        let newest = automatic.filter { $0.lastPathComponent != filename }
+        let remaining = filename == nil ? capacity : max(0, capacity - 1)
+        for url in newest.dropFirst(remaining) { try FileManager.default.removeItem(at: url) }
+    }
+
+    private static func isAutomatic(_ url: URL) -> Bool { url.lastPathComponent.hasSuffix("-automatic.json") }
 
     public func profiles() throws -> [WorkspaceProfile] {
         guard FileManager.default.fileExists(atPath: profilesFile.path) else { return [] }
