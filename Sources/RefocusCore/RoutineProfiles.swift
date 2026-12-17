@@ -37,6 +37,8 @@ public struct DayProfile: Equatable, Sendable {
     public var protectedWindows: [RoutineWindow] {
         windows.filter { $0.kind == .protected }
     }
+
+    public static let manual = DayProfile(kind: .standard, windows: [])
 }
 
 public enum FixedPlanTasks {
@@ -382,12 +384,13 @@ public struct PlanValidator: Sendable {
     public func firstUnusedSlot(
         in tasks: [PlanTask],
         startingAt minute: Int,
-        before endMinute: Int
+        before endMinute: Int,
+        reserveLegacyRest: Bool = true
     ) -> Int? {
         var cursor = max(0, (minute / 30) * 30)
         let scheduled = tasks.filter(\.hasScheduledTime)
         while cursor + 30 <= endMinute {
-            if let rest = FixedPlanTasks.restWindow(overlapping: cursor, end: cursor + 30) {
+            if reserveLegacyRest, let rest = FixedPlanTasks.restWindow(overlapping: cursor, end: cursor + 30) {
                 cursor = rest.endMinute
                 continue
             }
@@ -509,6 +512,19 @@ public struct PlanValidator: Sendable {
         }
     }
 
+    public func hasRemainingManualWork(
+        in segment: PlanningSegment, at date: Date, tasks: [PlanTask],
+        calendar: Calendar = WallClock.dhakaCalendar()
+    ) -> Bool {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let now = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        return tasks.contains { task in
+            task.hasScheduledTime && !task.isComplete && !task.isRoutineBlock && task.fixedRole == nil
+                && !FixedPlanTasks.isRestAlias(task.title)
+                && task.startMinute < segment.endMinute && task.endMinute > max(now, segment.startMinute)
+        }
+    }
+
     public func validate(
         tasks: [PlanTask],
         profile: DayProfile,
@@ -593,7 +609,7 @@ public struct PlanValidator: Sendable {
             let isLegacyRestAlias = !task.isRoutineBlock
                 && FixedPlanTasks.isRestAlias(task.title)
                 && FixedPlanTasks.isAllowedScheduledRest(start: task.startMinute, end: task.endMinute)
-            if !historical && !task.isRoutineBlock && !task.routineOverride && !isLegacyRestAlias {
+            if profile != .manual && !historical && !task.isRoutineBlock && !task.routineOverride && !isLegacyRestAlias {
                 if let restWindow = FixedPlanTasks.restWindow(overlapping: task.startMinute, end: task.endMinute) {
                     issues.append(.restConflict(
                         task: displayTitle,

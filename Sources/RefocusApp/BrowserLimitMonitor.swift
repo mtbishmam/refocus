@@ -15,6 +15,7 @@ struct BrowserLimitMonitorState: Sendable {
     var entertainmentStartedAt: Date?
     var newEntertainmentDeadline: Date?
     var entertainmentStatus: String?
+    var entertainmentOffer: RefocusPlusPolicy.EntertainmentOffer?
 }
 
 private struct ActiveBrowserTab: Equatable, Sendable {
@@ -26,6 +27,10 @@ private struct ActiveBrowserTab: Equatable, Sendable {
     var windowID: Int?
     var tabID: Int?
     var isPrivate: Bool
+
+    func sameLocation(as other: Self) -> Bool {
+        bundleID == other.bundleID && windowID == other.windowID && tabID == other.tabID && url == other.url
+    }
 }
 
 private enum BrowserAutomationError: LocalizedError {
@@ -158,6 +163,7 @@ actor BrowserLimitMonitor {
     private let worker: VaultWorker
     private let onState: @MainActor @Sendable (BrowserLimitMonitorState) -> Void
     private let canUsePlusAI: @MainActor @Sendable () -> Bool
+    private let currentRestrictions: @MainActor @Sendable () -> (plus: Bool, entertainment: Bool)
     private let classifyPage: @Sendable (BrowserAIPage) async throws -> YouTubeTitlePreview.Result
     private let onAIStatus: @MainActor @Sendable (String) -> Void
     private var settings = BrowserLimitSettings.default
@@ -168,6 +174,9 @@ actor BrowserLimitMonitor {
     private var entertainmentStartedAt: Date?
     private var newEntertainmentDeadline: Date?
     private var entertainmentStatus: String?
+    private var entertainmentPrompt = RefocusPlusPolicy.EntertainmentPrompt()
+    private var offerTab: ActiveBrowserTab?
+    private var isConfirmingEntertainment = false
     private var lastPollAt: Date?
     private var browserRetry: [String: (at: Date, message: String)] = [:]
     private var extensionRevision = 0
@@ -185,12 +194,14 @@ actor BrowserLimitMonitor {
 
     init(
         worker: VaultWorker,
+        currentRestrictions: @escaping @MainActor @Sendable () -> (plus: Bool, entertainment: Bool),
         canUsePlusAI: @escaping @MainActor @Sendable () -> Bool,
         classifyPage: @escaping @Sendable (BrowserAIPage) async throws -> YouTubeTitlePreview.Result,
         onAIStatus: @escaping @MainActor @Sendable (String) -> Void,
         onState: @escaping @MainActor @Sendable (BrowserLimitMonitorState) -> Void
     ) {
         self.worker = worker
+        self.currentRestrictions = currentRestrictions
         self.canUsePlusAI = canUsePlusAI
         self.classifyPage = classifyPage
         self.onAIStatus = onAIStatus
@@ -210,7 +221,11 @@ actor BrowserLimitMonitor {
 
     func configure(_ settings: BrowserLimitSettings) async {
         self.settings = settings
-        if !settings.enabled { await endSession(at: Date()) }
+        if !settings.enabled {
+            entertainmentPrompt.clearOffer()
+            offerTab = nil
+            await endSession(at: Date())
+        }
         browserRetry.removeAll()
     }
 
@@ -218,7 +233,8 @@ actor BrowserLimitMonitor {
         guard settings.enabled else { return 2 }
         let now = Date()
         let reset = BrowserUsagePolicy.hour(containing: now).end
-        let deadline = min(reset, visibleExtensionOffer ?? activeBudgetDeadline ?? reset)
+        let deadline = min(reset, visibleExtensionOffer ?? activeBudgetDeadline ?? reset,
+                           entertainmentPrompt.offer?.deadline ?? reset)
         return max(0.05, min(2, deadline.timeIntervalSince(now)))
     }
 
@@ -257,8 +273,44 @@ actor BrowserLimitMonitor {
         return title
     }
 
-    func poll(frontmostBundleID: String?, plusEnabled: Bool, entertainmentRules: BrowserLimitSettings) async {
-        guard !isPolling else { return }
+    func answerEntertainmentOffer(id: UUID, start: Bool) async {
+        guard entertainmentPrompt.offer?.id == id else { return }
+        let expectedTab = offerTab
+        guard entertainmentPrompt.respond(id: id, at: Date()) else { return }
+        offerTab = nil
+        guard start else { return }
+        isConfirmingEntertainment = true
+        extensionRevision += 1
+        defer { isConfirmingEntertainment = false }
+        let allowed = await currentRestrictions()
+        guard allowed.plus && allowed.entertainment else { return }
+        let front = await MainActor.run { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+        if let expectedTab {
+            guard front == expectedTab.bundleID,
+                  let active = try? BrowserAppleEvents.activeTab(bundleID: expectedTab.bundleID),
+                  active.sameLocation(as: expectedTab),
+                  await MainActor.run(body: { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }) == expectedTab.bundleID else { return }
+        } else {
+            guard front == RefocusPlusPolicy.stremioBundleID else { return }
+        }
+        do {
+            if let started = try await worker.confirmEntertainmentIfReady(at: Date()) {
+                entertainmentStartedAt = started
+                if case .entertainment(let end) = RefocusPlusPolicy.phase(at: started, startedAt: started) {
+                    newEntertainmentDeadline = end
+                }
+                entertainmentStatus = nil
+                await endSession(at: started)
+                await publish(at: started)
+            }
+        } catch {
+            entertainmentStatus = "Could not save the entertainment timer: \(error.localizedDescription)"
+        }
+    }
+
+    func poll(frontmostBundleID: String?, plusEnabled: Bool, entertainmentEnabled: Bool,
+              entertainmentRules: BrowserLimitSettings) async {
+        guard !isPolling, !isConfirmingEntertainment else { return }
         isPolling = true
         defer { isPolling = false }
         let now = Date()
@@ -271,7 +323,7 @@ actor BrowserLimitMonitor {
 
         var tab: ActiveBrowserTab?
         var errorMessage: String?
-        if settings.enabled || plusEnabled,
+        if plusEnabled,
            let bundleID = frontmostBundleID,
            BrowserAppleEvents.supported[bundleID] != nil {
             if let retry = browserRetry[bundleID], now < retry.at {
@@ -291,48 +343,55 @@ actor BrowserLimitMonitor {
         // particular a permission dialog can outlive a browser activation.
         let currentApp = await MainActor.run { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
         if currentApp != frontmostBundleID { tab = nil }
-        let entertainmentTab = plusEnabled && tab.flatMap { entertainmentRules.trackedRule(for: $0.url) } != nil
+        let entertainmentRule = plusEnabled && entertainmentEnabled ? tab.flatMap { entertainmentRules.trackedRule(for: $0.url) } : nil
         let stremioIsActive = currentApp == RefocusPlusPolicy.stremioBundleID
         let sampledAt = Date()
-        if plusEnabled {
-            if let errorMessage { entertainmentStatus = errorMessage }
-            if RefocusPlusPolicy.phase(at: sampledAt, startedAt: entertainmentStartedAt) == .ready,
-               entertainmentTab || stremioIsActive {
+        let phase = RefocusPlusPolicy.phase(at: sampledAt, startedAt: entertainmentStartedAt)
+        let candidate = entertainmentRule ?? (plusEnabled && entertainmentEnabled && stremioIsActive ? "app:stremio" : nil)
+        if phase != .ready || !plusEnabled || !entertainmentEnabled {
+            entertainmentPrompt.clearOffer()
+            offerTab = nil
+        } else {
+            if entertainmentPrompt.offer != nil {
+                let stillHere = offerTab.map { previous in tab.map { $0.sameLocation(as: previous) } ?? false } ?? stremioIsActive
+                if !stillHere || candidate == nil {
+                    entertainmentPrompt.deferCurrent(at: sampledAt)
+                    offerTab = nil
+                }
+            }
+            if let candidate, !entertainmentPrompt.isDeferred(candidate, at: sampledAt),
+               entertainmentPrompt.offer == nil {
+                entertainmentPrompt.request(key: candidate, site: tab?.host ?? "Stremio",
+                                            supportsHourly: tab != nil, at: sampledAt)
+                offerTab = tab
+            }
+        }
+        let deferred = entertainmentRule.map { entertainmentPrompt.isDeferred($0, at: sampledAt) } ?? false
+        let hourlyRule = tab.flatMap { settings.trackedRule(for: $0.url) }
+        let mode = RefocusPlusPolicy.websiteMode(phase: phase, entertainmentRule: entertainmentRule,
+                                                hourlyRule: hourlyRule, deferred: deferred)
+        switch mode {
+        case .blocked:
+            aiObservation = nil
+            await endSession(at: sampledAt)
+            if let tab {
                 do {
-                    if let started = try await worker.startEntertainmentIfReady(at: sampledAt) {
-                        entertainmentStartedAt = started
-                        if case .entertainment(let end) = RefocusPlusPolicy.phase(at: sampledAt, startedAt: started) {
-                            newEntertainmentDeadline = end
-                        }
-                        entertainmentStatus = nil
-                    } else {
-                        entertainmentStartedAt = try await worker.entertainmentStartedAt()
+                    if try await closeAndSave(tab, at: sampledAt, forEntertainment: true) {
+                        entertainmentStatus = "Closed and saved a restricted entertainment tab."
                     }
                 } catch {
-                    entertainmentStatus = "Could not save the entertainment timer: \(error.localizedDescription)"
+                    entertainmentStatus = "Couldn't close the entertainment tab: \(error.localizedDescription)"
                 }
             }
-            let phase = RefocusPlusPolicy.phase(at: sampledAt, startedAt: entertainmentStartedAt)
-            switch phase {
-            case .finished, .curfew:
-                if entertainmentTab, let tab {
-                    aiObservation = nil
-                    await endSession(at: sampledAt)
-                    do {
-                        if try await closeAndSave(tab, at: sampledAt) {
-                            entertainmentStatus = "Closed and saved a restricted entertainment tab."
-                        }
-                    } catch {
-                        entertainmentStatus = "Couldn't close the entertainment tab: \(error.localizedDescription)"
-                    }
-                    await publish(at: sampledAt, message: errorMessage)
-                    return
-                }
-            case .ready, .entertainment:
-                break
-            }
-        } else {
-            entertainmentStatus = nil
+            await publish(at: sampledAt, message: errorMessage)
+            return
+        case .ask, .entertainment:
+            aiObservation = nil
+            await endSession(at: sampledAt)
+            await publish(at: sampledAt, message: errorMessage)
+            return
+        case .untracked, .hourly:
+            break
         }
 
         if plusEnabled, await canUsePlusAI() {
@@ -341,7 +400,7 @@ actor BrowserLimitMonitor {
                     if try await closeAndSave(tab, at: sampledAt, forPlusAI: true) {
                         aiObservation = nil
                         await endSession(at: sampledAt)
-                        await onAIStatus("Closed a distracting tab on \(tab.host). Find it under Website Limits → Recently closed tabs.")
+                        await onAIStatus("Closed a distracting tab on \(tab.host). Find it under ReFocus Plus → Closed Tab History.")
                         await publish(at: sampledAt, message: errorMessage)
                         return
                     }
@@ -353,7 +412,7 @@ actor BrowserLimitMonitor {
             aiObservation = nil
         }
 
-        guard settings.enabled, let tab, let domain = settings.trackedRule(for: tab.url) else {
+        guard plusEnabled, settings.enabled, let tab, case .hourly(let domain) = mode else {
             await endSession(at: now)
             await publish(at: now, message: errorMessage)
             return
@@ -483,7 +542,8 @@ actor BrowserLimitMonitor {
     }
 
     private func closeAndSave(
-        _ tab: ActiveBrowserTab, at now: Date, forPlusAI: Bool = false, hourlyRevision: Int? = nil
+        _ tab: ActiveBrowserTab, at now: Date, forPlusAI: Bool = false, forEntertainment: Bool = false,
+        hourlyRevision: Int? = nil
     ) async throws -> Bool {
         let receipt = ClosedBrowserTab(
             url: tab.url, title: tab.title, browserBundleID: tab.bundleID,
@@ -491,10 +551,12 @@ actor BrowserLimitMonitor {
         )
         try await worker.saveClosedBrowserTab(receipt)
         do {
-            let eligible = await MainActor.run {
+            let restrictions = await currentRestrictions()
+            let sameForeground = await MainActor.run {
                 (!forPlusAI || canUsePlusAI())
                     && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == tab.bundleID
             }
+            let eligible = restrictions.plus && (!forEntertainment || restrictions.entertainment) && sameForeground
             let hourlyUnchanged = hourlyRevision.map {
                 $0 == extensionRevision && !isGrantingExtension && Date() < BrowserUsagePolicy.hour(containing: now).end
             } ?? true
@@ -555,7 +617,7 @@ actor BrowserLimitMonitor {
             limitSeconds: budget.limitSeconds, extensionsRemaining: budget.extensionsRemaining,
             extensionOfferDeadline: extensionOffer,
             entertainmentStartedAt: entertainmentStartedAt, newEntertainmentDeadline: event,
-            entertainmentStatus: entertainmentStatus
+            entertainmentStatus: entertainmentStatus, entertainmentOffer: entertainmentPrompt.offer
         ))
     }
 }

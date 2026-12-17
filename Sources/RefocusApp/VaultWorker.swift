@@ -108,13 +108,7 @@ actor VaultWorker {
             )
         }
 
-        // Materialize the protected Rest rows as part of startup, before the
-        // dashboard or AI panel is opened. This matters for the menu-bar-only
-        // launch path, where no Today view may call loadToday yet.
-        let today = calendar.startOfDay(for: Date())
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
-        _ = try store.ensurePredefinedRoutineBlocks(on: today)
-        _ = try store.ensurePredefinedRoutineBlocks(on: tomorrow)
+        _ = try store.retireDefaultBlocks()
     }
 
     func refreshProjections() {
@@ -124,15 +118,11 @@ actor VaultWorker {
     }
 
     func loadToday(date: Date) throws -> TodayPlan {
-        let inserted = try store.ensurePredefinedRoutineBlocks(on: date)
-        if inserted { scheduleBackgroundWork(days: [date]) }
         guard let plan = try store.loadPlan(date: date) else { throw PersistenceError.missingPlan(dayKey(date)) }
         return plan
     }
 
     func loadTomorrow(date: Date) throws -> TodayPlan {
-        let inserted = try store.ensurePredefinedRoutineBlocks(on: date)
-        if inserted { scheduleBackgroundWork(days: [date]) }
         guard let plan = try store.loadPlan(date: date) else { throw PersistenceError.missingPlan(dayKey(date)) }
         return plan
     }
@@ -185,9 +175,6 @@ actor VaultWorker {
 
     func loadAgenda(asOf date: Date = Date()) throws -> [AgendaTask] {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: date) ?? date
-        let insertedToday = try store.ensurePredefinedRoutineBlocks(on: date)
-        let insertedTomorrow = try store.ensurePredefinedRoutineBlocks(on: tomorrow)
-        if insertedToday || insertedTomorrow { scheduleBackgroundWork(days: [date, tomorrow]) }
         return try store.agenda(asOf: date).filter {
             !calendar.isDate($0.date, inSameDayAs: date) && !calendar.isDate($0.date, inSameDayAs: tomorrow)
         }
@@ -243,7 +230,6 @@ actor VaultWorker {
 
     func loadAIContext(on date: Date) throws -> String {
         let now = Date()
-        _ = try store.ensurePredefinedRoutineBlocks(on: date)
         let dayTasks = try store.tasks(on: date)
         // Keep the default context local to the selected plan. A different
         // date can be loaded explicitly through get_refocus_context, while a
@@ -259,7 +245,6 @@ actor VaultWorker {
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let today = calendar.startOfDay(for: now)
-        _ = try store.ensurePredefinedRoutineBlocks(on: today)
         let currentTasks = calendar.isDate(today, inSameDayAs: date) ? dayTasks : try store.tasks(on: today)
         let wallClock = WallClock(calendar: calendar)
         let snapshot = wallClock.snapshot(at: now)
@@ -289,13 +274,12 @@ actor VaultWorker {
 
     func loadAIRequestContext(prompt _: String, on date: Date) throws -> AIRequestContext {
         AIRequestContext(
-            preferences: try store.aiPreferences(),
+            preferences: try store.aiPreferences() + "\n\n" + ReFocusAIPreferences.manualPlanningInstruction,
             liveContext: try compactAIContext(on: date)
         )
     }
 
     func refreshAIWriteContext(on date: Date) throws {
-        _ = try store.ensurePredefinedRoutineBlocks(on: date)
         _ = try store.tasks(on: date)
     }
 
@@ -340,8 +324,8 @@ actor VaultWorker {
 
     func entertainmentStartedAt() throws -> Date? { try store.entertainmentStartedAt() }
 
-    func startEntertainmentIfReady(at now: Date) throws -> Date? {
-        try store.startEntertainmentIfReady(at: now)
+    func confirmEntertainmentIfReady(at now: Date) throws -> Date? {
+        try store.confirmEntertainmentIfReady(at: now)
     }
 
     func saveClosedBrowserTab(_ tab: ClosedBrowserTab) throws {
@@ -352,7 +336,7 @@ actor VaultWorker {
         try store.removeClosedBrowserTab(id: id)
     }
 
-    func recentClosedBrowserTabs(limit: Int = 30) throws -> [ClosedBrowserTab] {
+    func recentClosedBrowserTabs(limit: Int = 100) throws -> [ClosedBrowserTab] {
         try store.recentClosedBrowserTabs(limit: limit)
     }
 
@@ -383,7 +367,6 @@ actor VaultWorker {
 
     private func compactAIContext(on date: Date) throws -> String {
         let now = Date()
-        _ = try store.ensurePredefinedRoutineBlocks(on: date)
         let tasks = try store.tasks(on: date)
         let today = calendar.startOfDay(for: now)
         let currentTasks = calendar.isDate(today, inSameDayAs: date) ? tasks : try store.tasks(on: today)
@@ -426,10 +409,19 @@ actor VaultWorker {
         return formatter.string(from: date)
     }
 
-    func createAITask(_ arguments: AICreateTaskArguments, prompt: String) throws -> AITaskWriteResult {
+    func createAITask(
+        _ arguments: AICreateTaskArguments, prompt: String,
+        sequence: AISequentialPlan? = nil
+    ) throws -> AITaskWriteResult {
         let date = try parseAIDate(arguments.date)
-        _ = try store.ensurePredefinedRoutineBlocks(on: date)
-        let requestedMinute = try parseAITime(arguments.startTime)
+        // A sequence's first start is explicitly requested; later starts are
+        // derived locally, never from an independently guessed model time.
+        let requestedMinute: Int?
+        if let sequence {
+            requestedMinute = sequence.hasWritten ? nil : sequence.nextMinute
+        } else {
+            requestedMinute = try parseAITime(arguments.startTime)
+        }
         let requestedKind = TaskKind(rawValue: arguments.kind ?? "normal") ?? .normal
         let cycles = max(1, min(4, arguments.cycles))
         let requestedTitle = arguments.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -437,36 +429,22 @@ actor VaultWorker {
         let allowOverride = explicitlyRequestsOverride(prompt)
         let planningIntent = hasPlanningIntent(prompt)
 
-        if FixedPlanTasks.isRestAlias(requestedTitle) {
-            guard let minute = requestedMinute,
-                  let restWindow = FixedPlanTasks.restWindow(overlapping: minute, end: minute + cycles * 30),
-                  minute >= restWindow.startMinute,
-                  minute + cycles * 30 <= restWindow.endMinute else {
-                throw RefocusStoreError.corrupt("Break means Rest. Schedule it inside 05:00–06:00, 11:00–12:00, 17:00–18:00, or 23:00–00:00.")
-            }
-            let existing = try store.tasks(on: date).first {
-                $0.isRoutineBlock && $0.predefinedKind == .rest
-                    && $0.startMinute == restWindow.startMinute
-                    && $0.endMinute == restWindow.endMinute
-            }
-            if let existing {
-                return AITaskWriteResult(
-                    entry: AgendaTask(date: date, task: existing),
-                    interpretation: "Interpreted \(quoted(requestedTitle)) as the protected Rest block \(MarkdownPlanCodec.time(restWindow.startMinute))–\(MarkdownPlanCodec.time(restWindow.endMinute)) and kept it in place.",
-                    unscheduledTitles: try unscheduledTitles(on: date)
-                )
-            }
-            throw RefocusStoreError.corrupt("The requested Rest block is not available for this date; add or restore the protected Rest block first.")
-        }
-
         let existing = try store.tasks(on: date)
-        let match = planningIntent ? closestExistingTask(title: requestedTitle, in: existing) : nil
+        let matchable = existing.filter { !(sequence?.handledTaskIDs.contains($0.id) ?? false) }
+        let match = planningIntent ? closestExistingTask(title: requestedTitle, in: matchable) : nil
         let schedulingExisting = existing.filter { $0.id != match?.id }
         var minute = requestedMinute
         var interpretation: String?
+        if let sequence, sequence.hasWritten {
+            let occupied = schedulingExisting.filter(\.hasScheduledTime).map { $0.startMinute..<$0.endMinute }
+            guard let allocated = sequence.nextAvailableStart(cycles: cycles, occupied: occupied) else {
+                throw RefocusStoreError.corrupt("No remaining slot for the next task before midnight.")
+            }
+            minute = allocated
+        }
         if let requestedMinute, !allowOverride,
            let restWindow = protectedRestWindow(
-               on: date, start: requestedMinute, end: requestedMinute + cycles * 30
+               on: date, start: requestedMinute, end: requestedMinute + cycles * 30, existing: schedulingExisting
            ) {
             guard let replacement = automaticStartTime(
                 cycles: cycles,
@@ -507,6 +485,7 @@ actor VaultWorker {
                 merged.displayColor = value == .none ? nil : value
             }
             merged.cycles = cycles
+            if sequence != nil { merged.durationMinutes = nil }
             merged.kind = cycles > 4 ? .contest : requestedKind
             if let minute {
                 merged.startMinute = minute
@@ -643,7 +622,7 @@ actor VaultWorker {
         guard let anchor else { return nil }
         var cursor = max(0, anchor)
         while cursor + cycles * 30 <= 1440 {
-            if let rest = protectedRestWindow(on: date, start: cursor, end: cursor + cycles * 30) {
+            if let rest = protectedRestWindow(on: date, start: cursor, end: cursor + cycles * 30, existing: existing) {
                 cursor = rest.endMinute
                 continue
             }
@@ -658,12 +637,8 @@ actor VaultWorker {
 
     private func moveTaskOutOfProtectedRest(_ task: inout PlanTask, existing: [PlanTask], on date: Date) throws -> String? {
         guard task.hasScheduledTime,
-              let restWindow = protectedRestWindow(on: date, start: task.startMinute, end: task.endMinute)
+              let restWindow = protectedRestWindow(on: date, start: task.startMinute, end: task.endMinute, existing: existing)
         else { return nil }
-        if FixedPlanTasks.isRestAlias(task.title),
-           FixedPlanTasks.isAllowedScheduledRest(start: task.startMinute, end: task.endMinute) {
-            return nil
-        }
         let oldStart = task.startMinute
         guard let replacement = automaticStartTime(
             cycles: task.cycles,
@@ -678,9 +653,14 @@ actor VaultWorker {
         return "Moved \(quoted(task.title)) from \(MarkdownPlanCodec.time(oldStart)) to \(MarkdownPlanCodec.time(replacement)) after protected Rest."
     }
 
-    private func protectedRestWindow(on date: Date, start: Int, end: Int, now: Date = Date()) -> RoutineWindow? {
+    private func protectedRestWindow(on date: Date, start: Int, end: Int, existing: [PlanTask], now: Date = Date()) -> RoutineWindow? {
         guard !isHistoricalInterval(on: date, endingAt: end, now: now) else { return nil }
-        return FixedPlanTasks.restWindow(overlapping: start, end: end)
+        return existing.filter { task in
+            task.hasScheduledTime && (task.predefinedKind == .rest || FixedPlanTasks.isRestAlias(task.title))
+                && start < task.endMinute && end > task.startMinute
+        }.min(by: { $0.startMinute < $1.startMinute }).map {
+            RoutineWindow($0.startMinute, $0.endMinute, .protected, $0.title)
+        }
     }
 
     private func isHistoricalInterval(on date: Date, endingAt endMinute: Int, now: Date) -> Bool {
@@ -900,17 +880,14 @@ actor VaultWorker {
         _ task: PlanTask, on date: Date, replacing taskID: UUID?,
         displacingOverlaps: Bool = false
     ) throws {
-        if task.isRoutineBlock && task.predefinedKind == .rest &&
-            !FixedPlanTasks.isAllowedScheduledRest(start: task.startMinute, end: task.endMinute) {
-            throw RefocusStoreError.corrupt("Protected Rest blocks must remain at 05:00–06:00, 11:00–12:00, 17:00–18:00, or 23:00–00:00.")
-        }
+        let existing = try store.tasks(on: date)
         if !task.isRoutineBlock && !task.routineOverride && task.hasScheduledTime,
-           let restWindow = protectedRestWindow(on: date, start: task.startMinute, end: task.endMinute) {
+           let restWindow = protectedRestWindow(on: date, start: task.startMinute, end: task.endMinute,
+                                                existing: existing.filter { $0.id != taskID }) {
             throw RefocusStoreError.corrupt("\(task.title) cannot be scheduled during protected Rest \(MarkdownPlanCodec.time(restWindow.startMinute))–\(MarkdownPlanCodec.time(restWindow.endMinute)).")
         }
         let validator = PlanValidator()
-        let profile = RoutineProfileResolver(calendar: calendar).profile(for: date)
-        let existing = try store.tasks(on: date)
+        let profile = DayProfile.manual
         let baseline = validator.validate(
             tasks: existing, profile: profile, minimumCycles: 0,
             requireFixedTasks: false, requireTaskDetails: true,
@@ -1076,7 +1053,7 @@ actor VaultWorker {
     }
 
     func saveTomorrow(date: Date, tasks: [PlanTask], profile: DayProfileKind) throws {
-        try store.saveCompletePlan(date: date, tasks: tasks, profile: profile)
+        try store.saveCompletePlan(date: date, tasks: tasks, profile: profile, initializeOnlyPlanned: true)
         scheduleBackgroundWork(days: [date])
     }
 

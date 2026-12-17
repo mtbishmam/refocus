@@ -36,22 +36,20 @@ final class AppModel: ObservableObject {
     @Published var isSavingTomorrow = false
     @Published var planMessage = "Loading ReFocus…"
     @Published var validationIssues: [PlanValidationIssue] = []
-    @Published var dayProfile = RoutineProfileResolver().profile(for: Date())
+    let dayProfile = DayProfile.manual
     @Published var activeSegment = PlanValidator().segment(at: Date())
     @Published var isArmed = false
     @Published var isBreakVisible = false
     @Published private(set) var screenBreakGate: ScreenBreakGate?
-    @Published var noPlanBlockEnabled: Bool = UserDefaults.standard.object(forKey: "refocus.noPlanBlock.enabled") as? Bool ?? true {
+    @Published var noPlanBlockEnabled: Bool = UserDefaults.standard.object(forKey: "refocus.manualPlanGate.enabled") as? Bool ?? true {
         didSet {
             guard oldValue != noPlanBlockEnabled else { return }
-            UserDefaults.standard.set(noPlanBlockEnabled, forKey: "refocus.noPlanBlock.enabled")
+            UserDefaults.standard.set(noPlanBlockEnabled, forKey: "refocus.manualPlanGate.enabled")
             tick(at: now)
         }
     }
     @Published var currentCheckIn: CheckIn?
     @Published private(set) var screenBreakSkipsUsed = 0
-    @Published private(set) var unplannedWorkBlocksUsed = 0
-    @Published private(set) var isStartingUnplannedWorkBlock = false
     @Published var streakDefinitions: [StreakDefinition] = []
     @Published var streakSummaries: [StreakSummary] = []
     @Published var dailyFieldDefinitions: [DailyFieldDefinition] = []
@@ -64,7 +62,6 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var launchAtLogin = false
     @Published var planIsDirty = false
-    @Published var requiredCycleMinimum = 10
     @Published var isSavingPlan = false
     @Published var isEditingPlan = true
     @Published private(set) var hasPersistedToday = false
@@ -110,20 +107,29 @@ final class AppModel: ObservableObject {
     @Published private(set) var browserExtensionIssue: String?
     @Published private(set) var browserLimitStatus = "Website limits are off; no browser URLs are being read."
     @Published private(set) var closedBrowserTabs: [ClosedBrowserTab] = []
-    @Published private(set) var refocusPlusEnabled = UserDefaults.standard.bool(forKey: "refocus.plus.enabled")
+    private static let plusMasterKey = "refocus.plus.unifiedEnabled"
+    private static let plusEntertainmentKey = "refocus.plus.entertainmentEnabled"
+    @Published private(set) var refocusPlusEnabled = UserDefaults.standard.object(forKey: AppModel.plusMasterKey) as? Bool
+        ?? UserDefaults.standard.bool(forKey: "refocus.plus.enabled")
+    @Published private(set) var plusEntertainmentEnabled = UserDefaults.standard.object(forKey: AppModel.plusEntertainmentKey) as? Bool ?? true
     @Published private(set) var refocusPlusAIEnabled = UserDefaults.standard.bool(forKey: "refocus.plus.ai.enabled")
     @Published private(set) var refocusPlusAIStatus = "Waiting for an active browser tab."
     @Published private(set) var entertainmentStartedAt: Date?
     @Published private(set) var entertainmentStatus: String?
     @Published private(set) var entertainmentAppIssue: String?
     private static func loadEntertainmentRules() -> BrowserLimitSettings {
-        BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules
+        if let saved = UserDefaults.standard.stringArray(forKey: "refocus.plus.trackedRules") {
+            return BrowserLimitSettings(trackedDomains: saved)
+        }
+        return BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules
             + (UserDefaults.standard.stringArray(forKey: "refocus.plus.additionalRules") ?? []))
     }
-    @Published private(set) var entertainmentRuleCount = AppModel.loadEntertainmentRules().trackedDomains.count
-    private var entertainmentRules = AppModel.loadEntertainmentRules()
+    @Published private var entertainmentRules = AppModel.loadEntertainmentRules()
+    var entertainmentRuleCount: Int { entertainmentRules.trackedDomains.count }
+    var entertainmentIncludesYouTube: Bool { entertainmentRules.trackedDomains.contains(where: BrowserLimitSettings.isYouTubeRule) }
     var entertainmentRuleSummary: String { entertainmentRules.trackedDomains.joined(separator: ", ") }
     private let entertainmentNotice = EntertainmentNotice()
+    private let entertainmentChoiceNotice = EntertainmentChoiceNotice()
     private let browserExtensionNotice = BrowserExtensionNotice()
     private let entertainmentAppMonitor = EntertainmentAppMonitor()
     var voiceShortcutChangeHandler: ((VoiceShortcutPreset) -> Void)?
@@ -158,7 +164,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var cycleReviewFollowUpID: String?
 
     private let clock = WallClock()
-    private let resolver = RoutineProfileResolver()
     private let validator = PlanValidator()
     private var worker: VaultWorker?
     private var watchers: [VaultWatcher] = []
@@ -171,6 +176,8 @@ final class AppModel: ObservableObject {
     private var aiContextWasLoadedForRequest = false
     private var aiRelevantDates: [Date] = []
     private var aiDisplacementReceipts: [String] = []
+    private var aiSequentialPlan: AISequentialPlan?
+    private var aiSequentialDate: String?
     private var saveTask: Task<Void, Never>?
     private var breakTaskSaveTask: Task<Void, Never>?
     private var agendaSaveTask: Task<Void, Never>?
@@ -251,16 +258,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setBrowserLimitEnabled(_ enabled: Bool) {
-        browserLimitSettings.enabled = enabled
-        saveBrowserLimitSettings()
-    }
-
     func saveBrowserLimitSettings() {
         let domains = BrowserLimitSettings.normalizedDomains(
             browserLimitDomainsDraft.split(separator: ",").map(String.init)
         )
-        guard !domains.isEmpty else {
+        guard !domains.isEmpty || browserLimitDomainsDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             browserLimitStatus = "Add at least one valid site or path, such as instagram.com or youtube.com/shorts."
             return
         }
@@ -269,19 +271,19 @@ final class AppModel: ObservableObject {
             return
         }
         let settings = BrowserLimitSettings(
-            enabled: browserLimitSettings.enabled,
+            enabled: refocusPlusEnabled,
             minutesPerHour: browserLimitSettings.minutesPerHour,
             trackedDomains: domains
         )
         Task { [weak self] in
             do {
                 try await worker.saveBrowserLimitSettings(settings)
-                await self?.browserLimitMonitor?.configure(settings)
-                self?.browserLimitSettings = settings
-                self?.browserLimitDomainsDraft = settings.trackedDomains.joined(separator: ", ")
-                if !settings.enabled {
-                    self?.browserLimitStatus = "Website limits are off; no browser URLs are being read."
-                }
+                guard let self else { return }
+                var effective = settings
+                effective.enabled = refocusPlusEnabled
+                browserLimitSettings = effective
+                browserLimitDomainsDraft = effective.trackedDomains.joined(separator: ", ")
+                await browserLimitMonitor?.configure(effective)
             } catch {
                 self?.browserLimitStatus = "Could not save browser limits: \(error.localizedDescription)"
             }
@@ -294,7 +296,7 @@ final class AppModel: ObservableObject {
     }
 
     func extendBrowserLimit(offeredUntil: Date? = nil) {
-        guard browserLimitSettings.enabled, browserExtensionsRemaining > 0,
+        guard refocusPlusEnabled, browserExtensionsRemaining > 0,
               !isGrantingBrowserExtension, let browserLimitMonitor else { return }
         isGrantingBrowserExtension = true
         browserExtensionIssue = nil
@@ -351,7 +353,9 @@ final class AppModel: ObservableObject {
     func setRefocusPlusEnabled(_ enabled: Bool) {
         guard enabled != refocusPlusEnabled else { return }
         refocusPlusEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: "refocus.plus.enabled")
+        UserDefaults.standard.set(enabled, forKey: Self.plusMasterKey)
+        browserLimitSettings.enabled = enabled
+        Task { await browserLimitMonitor?.configure(browserLimitSettings) }
         if enabled {
             if canRegisterLaunchAtLogin, SMAppService.mainApp.status == .notRegistered {
                 do { try SMAppService.mainApp.register() }
@@ -360,20 +364,36 @@ final class AppModel: ObservableObject {
             refreshLoginStatus()
         } else {
             entertainmentNotice.dismiss()
+            entertainmentChoiceNotice.dismiss()
+            browserExtensionNotice.update(until: nil) { _ in }
         }
         tick()
     }
 
-    func addEntertainmentRules(_ text: String) -> Bool {
+    func setPlusEntertainmentEnabled(_ enabled: Bool) {
+        plusEntertainmentEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.plusEntertainmentKey)
+        if !enabled { entertainmentChoiceNotice.dismiss(); entertainmentNotice.dismiss() }
+        tick()
+    }
+
+    func saveEntertainmentRules(_ text: String) -> Bool {
+        let entries = text.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+        guard entries.allSatisfy({ !BrowserLimitSettings.normalizedDomains([$0]).isEmpty }) else { return false }
         let additions = BrowserLimitSettings.normalizedDomains(
-            text.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+            entries
         )
-        guard !additions.isEmpty else { return false }
-        let extra = UserDefaults.standard.stringArray(forKey: "refocus.plus.additionalRules") ?? []
-        UserDefaults.standard.set(BrowserLimitSettings.normalizedDomains(extra + additions), forKey: "refocus.plus.additionalRules")
-        entertainmentRules = Self.loadEntertainmentRules()
-        entertainmentRuleCount = entertainmentRules.trackedDomains.count
+        setEntertainmentRules(additions)
         return true
+    }
+
+    func removeYouTubeFromEntertainmentRules() {
+        setEntertainmentRules(entertainmentRules.trackedDomains.filter { !BrowserLimitSettings.isYouTubeRule($0) })
+    }
+
+    private func setEntertainmentRules(_ rules: [String]) {
+        UserDefaults.standard.set(rules, forKey: "refocus.plus.trackedRules")
+        entertainmentRules = BrowserLimitSettings(trackedDomains: rules)
     }
 
     func reopenClosedBrowserTab(_ tab: ClosedBrowserTab) {
@@ -438,25 +458,6 @@ final class AppModel: ObservableObject {
         tick(at: Date())
         let prompt = (suppliedPrompt ?? aiDraft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !aiIsResponding else { return }
-        if activeReminder != nil {
-            answerActiveReminder(prompt)
-            return
-        }
-        if weightAnalysisOffered {
-            if Self.isAffirmative(prompt) {
-                aiDraft = ""
-                weightAnalysisOffered = false
-                requestWeightAnalysis()
-                return
-            }
-            if Self.isNegative(prompt) {
-                aiDraft = ""
-                weightAnalysisOffered = false
-                aiMessages.append(AIChatMessage(role: .user, text: prompt))
-                aiMessages.append(AIChatMessage(role: .assistant, text: "Okay — today’s weight is saved."))
-                return
-            }
-        }
         guard worker != nil else {
             errorMessage = "ReFocus local storage is unavailable."
             return
@@ -467,7 +468,7 @@ final class AppModel: ObservableObject {
             return
         }
         let history = compactAIHistory()
-        aiDraft = ""
+        if suppliedPrompt == nil { aiDraft = "" }
         if selectedDashboardTab != .reminders { aiSplitPresented = true }
         aiMessages.append(AIChatMessage(role: .user, text: prompt))
         let assistantID = UUID()
@@ -477,6 +478,8 @@ final class AppModel: ObservableObject {
         aiContextWasLoadedForRequest = false
         aiRelevantDates = [now]
         aiDisplacementReceipts = []
+        aiSequentialPlan = AISequentialPlan(prompt: prompt)
+        aiSequentialDate = nil
 
         aiResponseTask?.cancel()
         aiResponseTask = Task { [weak self] in
@@ -586,7 +589,8 @@ final class AppModel: ObservableObject {
                 }.joined(separator: "\n\n")
                 self.aiMessages.append(AIChatMessage(
                     role: .assistant,
-                    text: "Unanswered reminders:\n\n\(questions)\n\nAnswer the first one now."
+                    text: "Unanswered reminders:\n\n\(questions)\n\nUse the reminder card to reply.",
+                    isLocalReminder: true
                 ))
             } catch {
                 self.errorMessage = "Could not load reminders: \(error.localizedDescription)"
@@ -595,6 +599,11 @@ final class AppModel: ObservableObject {
     }
 
     func requestWeightAnalysis() {
+        guard weightAnalysisOffered, !aiIsResponding else { return }
+        guard openAIKeyConfigured else {
+            errorMessage = "Add your OpenAI API key in Settings to analyze your weight trend."
+            return
+        }
         weightAnalysisOffered = false
         let measurements = dailyMetricHistory
             .filter { $0.definitionID == "weight" && !$0.value.isEmpty }
@@ -606,10 +615,15 @@ final class AppModel: ObservableObject {
         sendAIMessage("Analyze my weight trend against my fixed 75 kg goal. Use these verified ReFocus measurements: \(history). Be concise and distinguish trend evidence from assumptions.")
     }
 
-    private func answerActiveReminder(_ answer: String) {
-        guard let occurrence = activeReminder, let worker, !reminderIsSaving else { return }
-        aiDraft = ""
-        aiMessages.append(AIChatMessage(role: .user, text: answer))
+    func dismissWeightAnalysis() {
+        weightAnalysisOffered = false
+    }
+
+    func answerReminder(_ reply: String, occurrenceID: String) {
+        let answer = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty, let occurrence = activeReminder, occurrence.id == occurrenceID,
+              let worker, !reminderIsSaving else { return }
+        aiMessages.append(AIChatMessage(role: .user, text: answer, isLocalReminder: true))
         reminderIsSaving = true
         Task { [weak self] in
             guard let self else { return }
@@ -619,7 +633,7 @@ final class AppModel: ObservableObject {
                 case .weight:
                     guard let weight = Self.weightValue(from: answer) else {
                         self.reminderIsSaving = false
-                        self.aiMessages.append(AIChatMessage(role: .assistant, text: "Please answer with your weight as a number in kg, for example `82.4`."))
+                        self.aiMessages.append(AIChatMessage(role: .assistant, text: "Please answer with your weight as a number in kg, for example `82.4`.", isLocalReminder: true))
                         return
                     }
                     let value = Self.compactDecimal(weight)
@@ -645,7 +659,7 @@ final class AppModel: ObservableObject {
                 case .hairSpray:
                     guard let used = Self.yesNoValue(from: answer) else {
                         self.reminderIsSaving = false
-                        self.aiMessages.append(AIChatMessage(role: .assistant, text: "Please answer yes or no so I can update the Daily checkbox."))
+                        self.aiMessages.append(AIChatMessage(role: .assistant, text: "Please answer yes or no so I can update the Daily checkbox.", isLocalReminder: true))
                         return
                     }
                     let fieldID = occurrence.reminder.id == "hair-spray-2" ? "hair-spray-2" : "hair-spray-1"
@@ -670,7 +684,8 @@ final class AppModel: ObservableObject {
                             self.reminderIsSaving = false
                             self.aiMessages.append(AIChatMessage(
                                 role: .assistant,
-                                text: "Please answer yes or no. If the answer is no, I’ll ask what you did instead."
+                                text: "Please answer yes or no. If the answer is no, I’ll ask what you did instead.",
+                                isLocalReminder: true
                             ))
                             return
                         }
@@ -684,7 +699,7 @@ final class AppModel: ObservableObject {
                             self.reminderIsSaving = false
                             self.aiMessages.append(AIChatMessage(
                                 role: .assistant,
-                                text: "What did you do during this time?"
+                                text: "What did you do during this time?", isLocalReminder: true
                             ))
                             return
                         }
@@ -702,12 +717,12 @@ final class AppModel: ObservableObject {
                 self.dueReminders = remaining
                 self.activeReminder = remaining.first
                 self.reminderIsSaving = false
-                self.aiMessages.append(AIChatMessage(role: .assistant, text: confirmation))
+                self.aiMessages.append(AIChatMessage(role: .assistant, text: confirmation, isLocalReminder: true))
                 if let next = remaining.first {
                     let time = MarkdownPlanCodec.time(next.dueMinute)
                     self.aiMessages.append(AIChatMessage(
                         role: .assistant,
-                        text: "Next reminder (\(time)) — \(next.reminder.question)"
+                        text: "Next reminder (\(time)) — \(self.reminderQuestion(for: next))", isLocalReminder: true
                     ))
                 }
             } catch {
@@ -733,6 +748,13 @@ final class AppModel: ObservableObject {
         return occurrence.reminder.question
     }
 
+    func reminderExpectsYesNo(_ occurrence: ReminderOccurrence) -> Bool {
+        occurrence.reminder.kind == .hairSpray || (
+            occurrence.reminder.kind == .cycleReview && cycleReviewFollowUpID != occurrence.id
+                && cycleReviewTask(for: occurrence) != nil
+        )
+    }
+
     private func cycleReviewTask(for occurrence: ReminderOccurrence) -> PlanTask? {
         guard occurrence.day == MarkdownPlanCodec.isoDate(now, calendar: WallClock.dhakaCalendar()) else { return nil }
         return CycleReviewResolver.task(in: tasks, at: occurrence.dueMinute)
@@ -753,14 +775,6 @@ final class AppModel: ObservableObject {
             || value.contains("used it") || value.contains("i used")
             || value == "i have" || value.hasPrefix("completed") { return true }
         return nil
-    }
-
-    private static func isAffirmative(_ text: String) -> Bool {
-        yesNoValue(from: text) == true
-    }
-
-    private static func isNegative(_ text: String) -> Bool {
-        yesNoValue(from: text) == false
     }
 
     private func finishAIMessage(id: UUID, status: String = "Ready") {
@@ -818,10 +832,16 @@ final class AppModel: ObservableObject {
         case "create_task":
             guard aiContextWasLoadedForRequest else { return aiMissingFreshContextResult() }
             try await refreshAIContextBeforeMutation(using: worker)
+            let taskArguments = try decoder.decode(AICreateTaskArguments.self, from: arguments)
+            let sequence = aiSequentialDate == nil || aiSequentialDate == taskArguments.date ? aiSequentialPlan : nil
             let result = try await worker.createAITask(
-                decoder.decode(AICreateTaskArguments.self, from: arguments),
-                prompt: userPrompt
+                taskArguments, prompt: userPrompt,
+                sequence: sequence
             )
+            if sequence != nil, result.entry.task.hasScheduledTime {
+                aiSequentialDate = taskArguments.date
+                aiSequentialPlan?.recordVerifiedTask(id: result.entry.id, endingAt: result.entry.task.endMinute)
+            }
             rememberAIResult(result)
             try await refreshAITaskSurfaces(on: result.affectedDates, using: worker)
             return aiTaskResult(result, action: result.interpretation == nil ? "created" : "created_or_merged")
@@ -983,7 +1003,7 @@ final class AppModel: ObservableObject {
         for date in uniqueDates {
             if calendar.isDate(date, inSameDayAs: today) {
                 let plan = try await worker.loadToday(date: date)
-                let normalized = withRecurringFixedTasks(plan.tasks, addMissing: false)
+                let normalized = plan.tasks
                 baselineTasks = normalized
                 tasks = normalized
                 hasPersistedToday = true
@@ -999,7 +1019,7 @@ final class AppModel: ObservableObject {
                 tick(at: now)
             } else if calendar.isDate(date, inSameDayAs: tomorrow) {
                 let plan = try await worker.loadTomorrow(date: date)
-                let normalized = withRecurringFixedTasks(plan.tasks, addMissing: false)
+                let normalized = plan.tasks
                 tomorrowBaselineTasks = normalized
                 tomorrowTasks = normalized
                 tomorrowIsDirty = false
@@ -1037,7 +1057,7 @@ final class AppModel: ObservableObject {
         Persistent policy (the only work-preference document):
         \(context.preferences)
 
-        The final JSON below is fresh Asia/Dhaka SQLite context and overrides older chat. Use its current/next cycle and task IDs. Exact user-supplied times are authoritative: tools move conflicting work to Unscheduled, and an explicit override/overwrite may replace Rest. Call get_refocus_context only for another date, Agenda, or missing Daily fields. Never report a write unless its tool returns ok=true and verified=true. The app appends verified moved/Unscheduled receipts, so do not duplicate them. Keep the answer brief; do not expose private chain-of-thought.
+        The final JSON below is fresh Asia/Dhaka SQLite context and overrides older chat. Use its current/next cycle and task IDs. For a list with one starting time, call create_task in list order; the app assigns consecutive slots. Never invent per-task times or placeholder titles. Exact user-supplied times are authoritative: tools move conflicting work to Unscheduled, and an explicit override/overwrite may replace Rest. Call get_refocus_context only for another date, Agenda, or missing Daily fields. Never report a write unless its tool returns ok=true and verified=true. The app appends verified moved/Unscheduled receipts, so do not duplicate them. Keep the answer brief; do not expose private chain-of-thought.
 
         Live context:
         \(context.liveContext)
@@ -1080,7 +1100,7 @@ final class AppModel: ObservableObject {
     }
 
     var currentTaskTitle: String {
-        executionTask?.title ?? (isArmed ? "Solve five harder problems" : "No active task")
+        executionTask?.title ?? "No active task"
     }
 
     var activeRestTask: PlanTask? {
@@ -1118,14 +1138,7 @@ final class AppModel: ObservableObject {
     }
 
     var cycleSummaryText: String {
-        if requiredCycleMinimum == 0 {
-            let hasExceptionWork = validator.hasRemainingPlannedWork(
-                in: activeSegment, at: now, tasks: tasks
-            )
-            if hasExceptionWork { return "\(activeSegment.title) · save required" }
-            return "\(activeSegment.title) · no work cycles available"
-        }
-        return "\(activeSegment.title) · \(plannedCycles) planned · \(requiredCycleMinimum) required now"
+        "\(activeSegment.title) · \(plannedCycles) planned cycles"
     }
 
     var planIsCurrent: Bool { planMessage == "Today is planned." || !tasks.isEmpty }
@@ -1138,22 +1151,13 @@ final class AppModel: ObservableObject {
         hasPersistedToday && hasInitialPlan && blockingIssues(in: currentValidation(baselineTasks)).isEmpty
     }
 
-    /// A block with no remaining compliant focus slots does not need to keep
-    /// the whole app behind the planning gate when there is no future work in
-    /// that block. The next planning block will be evaluated normally when
-    /// the live clock reaches it. Any other current/future validation error
-    /// still keeps the gate in place.
+    private var isInsidePlanningHours: Bool {
+        let minute = clock.minuteOfDay(for: now)
+        return minute >= PlanningSegment.morning.startMinute && minute < PlanningSegment.lateNight.endMinute
+    }
+
     var isPlanningGateRequired: Bool {
-        guard noPlanBlockEnabled else { return false }
-        guard !isPlanCommitted else { return false }
-        guard requiredCycleMinimum == 0,
-              !validator.hasRemainingPlannedWork(in: activeSegment, at: now, tasks: tasks) else {
-            return true
-        }
-        return blockingIssues(in: currentValidation(tasks)).contains { issue in
-            if case .noAvailableCycles = issue { return false }
-            return true
-        }
+        noPlanBlockEnabled && isInsidePlanningHours && !isPlanCommitted
     }
 
     var executionTasks: [PlanTask] {
@@ -1162,7 +1166,7 @@ final class AppModel: ObservableObject {
 
     var executionCycleSummaryText: String {
         let cycles = executionTasks.reduce(0) { $0 + $1.planningCycles(in: activeSegment) }
-        return "\(activeSegment.title) · \(cycles) planned · \(requiredCycleMinimum) required now"
+        return "\(activeSegment.title) · \(cycles) planned cycles"
     }
 
     var agendaValidationIssues: [PlanValidationIssue] {
@@ -1170,7 +1174,7 @@ final class AppModel: ObservableObject {
         return groups.flatMap { date, entries in
             validator.validate(
                 tasks: entries.map(\.task),
-                profile: resolver.profile(for: date),
+                profile: .manual,
                 minimumCycles: 0,
                 requireFixedTasks: false,
                 requireTaskDetails: false,
@@ -1185,24 +1189,17 @@ final class AppModel: ObservableObject {
     }
 
     var tomorrowCycleSummary: String {
-        PlanningSegment.preplannedCases.map { segment in
-            "\(segment.title.replacingOccurrences(of: " Block", with: "")) \(tomorrowTasks.reduce(0) { $0 + $1.planningCycles(in: segment) })/\(tomorrowRequiredCycles(segment, tasks: tomorrowTasks))"
-        }.joined(separator: " · ")
+        let scheduled = tomorrowTasks.filter(\.hasScheduledTime).count
+        return "\(scheduled) scheduled \(scheduled == 1 ? "task" : "tasks")"
     }
 
     var planGateMessage: String {
         if isPlanCommitted { return "Today is ready." }
         if isPlanReady { return "Save Today to unlock focused work." }
-        let hasExceptionWork = validator.hasRemainingPlannedWork(
-            in: activeSegment, at: now, tasks: tasks
-        )
-        if requiredCycleMinimum == 0 && !hasExceptionWork {
-            return "No work cycles remain in the \(activeSegment.title.lowercased()). Work stays locked until the next planning block."
+        if !validator.hasRemainingManualWork(in: activeSegment, at: now, tasks: tasks) {
+            return "Schedule at least one task in the \(activeSegment.title.lowercased()), then save Today."
         }
-        if requiredCycleMinimum == 0 {
-            return "Fix the plan warnings before focused work begins, then save Today."
-        }
-        return "Plan the \(activeSegment.title.lowercased()) before focused work begins: \(requiredCycleMinimum) available work cycles."
+        return "Fix the plan errors, then save Today to start working."
     }
 
     func startNow() {
@@ -1228,59 +1225,23 @@ final class AppModel: ObservableObject {
     }
 
     func takeOverlayBreak(minutes: Int) {
-        let nextScreenBreakAt = snapshot.phase == .focus && snapshot.phaseEnd > now
-            ? snapshot.phaseEnd
-            : nil
+        let startedAt = Date()
+        let current = clock.snapshot(at: startedAt)
+        // A click just as a scheduled screen break starts should activate
+        // that break, not grant another minute past the boundary.
+        if overlayController.mode == .planningGate && current.phase == .screenBreak {
+            tick(at: startedAt)
+            return
+        }
         overlayPauseUntil = TemporaryBreakPolicy.end(
-            startedAt: now,
+            startedAt: startedAt,
             minutes: minutes,
-            nextScreenBreakAt: nextScreenBreakAt
+            nextScreenBreakAt: current.phase == .focus ? current.phaseEnd : nil
         )
         overlayController.hide()
         isBreakVisible = false
     }
 
-    func takeOneMinuteOverlayBreak() {
-        takeOverlayBreak(minutes: 1)
-    }
-
-    var unplannedWorkBlocksRemaining: Int {
-        max(0, UnplannedWorkAllowance.maximumBlocks - unplannedWorkBlocksUsed)
-    }
-
-    func startUnplannedWorkBlock() {
-        guard isPlanningGateRequired, !isPlanCommitted,
-              unplannedWorkBlocksRemaining > 0,
-              !isStartingUnplannedWorkBlock,
-              let worker else { return }
-        let startedAt = now
-        let releaseID = UUID().uuidString.lowercased()
-        let quotaKey = Self.unplannedWorkQuotaKey(at: startedAt)
-        isStartingUnplannedWorkBlock = true
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let result = try await worker.recordUnplannedWorkRelease(id: releaseID, at: startedAt)
-                self.isStartingUnplannedWorkBlock = false
-                if self.unplannedWorkQuotaKey == quotaKey {
-                    self.unplannedWorkBlocksUsed = result.used
-                }
-                guard result.granted else {
-                    self.errorMessage = "The two unplanned work blocks for this six-hour block have already been used."
-                    return
-                }
-                let releaseEnd = startedAt.addingTimeInterval(UnplannedWorkAllowance.durationSeconds)
-                guard Date() < releaseEnd else { return }
-                self.overlayPauseUntil = releaseEnd
-                self.isArmed = true
-                self.overlayController.hide()
-                self.isBreakVisible = false
-            } catch {
-                self.isStartingUnplannedWorkBlock = false
-                self.errorMessage = "Could not start unplanned work: \(error.localizedDescription)"
-            }
-        }
-    }
 
     var screenBreakSkipsRemaining: Int { max(0, 3 - screenBreakSkipsUsed) }
 
@@ -1377,8 +1338,6 @@ final class AppModel: ObservableObject {
             let fieldValues = (try? await worker.loadDailyFieldValues(for: date)) ?? []
             let reminderDefinitions = (try? await worker.loadReminders()) ?? []
             let skipCount = (try? await worker.screenBreakSkipCount(on: date)) ?? 0
-            let unplannedWorkCount = (try? await worker.unplannedWorkReleaseCount(at: date)) ?? 0
-            let activeUnplannedWorkEnd = try? await worker.activeUnplannedWorkReleaseEnd(at: date)
             let templatesResult = (try? await worker.loadTemplates()) ?? []
             let nextDate = WallClock.dhakaCalendar().date(byAdding: .day, value: 1, to: date) ?? date
             let tomorrowResult = try? await worker.loadTomorrow(date: nextDate)
@@ -1389,23 +1348,17 @@ final class AppModel: ObservableObject {
             // plan after today's load had already completed.
             guard self.reloadGeneration == generation else { return }
 
-            self.dayProfile = self.resolver.profile(for: date)
             self.activeSegment = self.validator.segment(at: date)
             switch planResult {
             case .success(let plan):
                 self.hasPersistedToday = true
                 self.initialSegments = plan.initialSegments
-                let normalized = self.withRecurringFixedTasks(plan.tasks, addMissing: false)
+                let normalized = plan.tasks
                 self.baselineTasks = normalized
                 self.tasks = preservingLocalEdits && hadTodayEdits
                     ? self.mergeRemoteTasks(current: localToday, baseline: localTodayBaseline, remote: normalized)
                     : normalized
                 self.refreshPlanningState(at: date)
-                // Fixed routine tasks are deterministic parts of the saved
-                // plan even when an older/local sync record omitted their task
-                // rows. Validate execution against the same normalized plan
-                // shown by the cycle counter so a green 3/3 cannot remain
-                // trapped behind the planning overlay.
                 let issues = self.currentValidation(self.tasks)
                 self.validationIssues = issues
                 let blockers = self.blockingIssues(in: issues)
@@ -1413,13 +1366,11 @@ final class AppModel: ObservableObject {
                 self.planMessage = committed ? "Today is planned." : "Today plan is incomplete."
                 self.isArmed = committed
                 self.planIsDirty = self.tasks != self.baselineTasks
-                // A valid predefined-only plan remains locked until this
-                // segment is explicitly saved and receives its Initial snapshot.
                 self.isEditingPlan = !committed || self.planIsDirty || self.userRequestedEditing
             case .failure:
                 self.hasPersistedToday = false
                 self.initialSegments = []
-                self.tasks = FixedPlanTasks.daily()
+                self.tasks = []
                 self.baselineTasks = []
                 self.refreshPlanningState(at: date)
                 self.validationIssues = self.currentValidation(self.tasks)
@@ -1436,7 +1387,7 @@ final class AppModel: ObservableObject {
             var tomorrowBase = tomorrowResult?.tasks ?? []
             let existingTomorrowIDs = Set(tomorrowBase.map(\.id))
             tomorrowBase.append(contentsOf: scheduledTomorrow.filter { !existingTomorrowIDs.contains($0.id) })
-            let preparedTomorrow = self.withRecurringFixedTasks(tomorrowBase, addMissing: tomorrowResult == nil)
+            let preparedTomorrow = tomorrowBase
             self.tomorrowBaselineTasks = preparedTomorrow
             self.tomorrowTasks = preservingLocalEdits && hadTomorrowEdits
                 ? self.mergeRemoteTasks(current: localTomorrow, baseline: localTomorrowBaseline, remote: preparedTomorrow)
@@ -1459,10 +1410,6 @@ final class AppModel: ObservableObject {
                 self.screenBreakSkipsUsed = 0
                 self.refreshScreenBreakSkipUsage(at: self.now, quotaKey: currentQuotaKey)
             }
-            self.unplannedWorkBlocksUsed = unplannedWorkCount
-            if let activeUnplannedWorkEnd, activeUnplannedWorkEnd > self.now {
-                self.overlayPauseUntil = max(self.overlayPauseUntil ?? .distantPast, activeUnplannedWorkEnd)
-            }
             self.reloadStreakSummaries()
             self.reloadDailyDashboardAnalytics()
             self.refreshDueReminders()
@@ -1474,7 +1421,7 @@ final class AppModel: ObservableObject {
     }
 
     private func compactAIHistory() -> [AIChatMessage] {
-        let completed = aiMessages.filter { !$0.isStreaming && !$0.text.isEmpty }
+        let completed = aiMessages.filter { !$0.isLocalReminder && !$0.isStreaming && !$0.text.isEmpty }
         let recent = completed.suffix(4)
         let perMessageLimit = 1_000
         var remaining = 3_000
@@ -1587,7 +1534,7 @@ final class AppModel: ObservableObject {
         let nextStart: Int
         if let segment {
             guard let slot = validator.firstUnusedSlot(
-                in: tomorrowTasks, startingAt: segment.startMinute, before: segment.endMinute
+                in: tomorrowTasks, startingAt: segment.startMinute, before: segment.endMinute, reserveLegacyRest: false
             ) else {
                 errorMessage = "No unused half-hour slot remains in the \(displayName(for: segment))."
                 return
@@ -1609,7 +1556,7 @@ final class AppModel: ObservableObject {
     }
 
     func addTomorrowTask(startingAt start: Int, before end: Int) {
-        guard let slot = validator.firstUnusedSlot(in: tomorrowTasks, startingAt: start, before: end) else {
+        guard let slot = validator.firstUnusedSlot(in: tomorrowTasks, startingAt: start, before: end, reserveLegacyRest: false) else {
             errorMessage = "No unused half-hour slot remains in this time range."
             return
         }
@@ -1723,7 +1670,7 @@ final class AppModel: ObservableObject {
         }
         let date = tomorrowDate
         let planTasks = tomorrowTasks
-        let profile = resolver.profile(for: date)
+        let profile = DayProfile.manual
         let plannedIDs = Set(planTasks.map(\.id))
         let remainingAgenda = agendaTasks.filter {
             !WallClock.dhakaCalendar().isDate($0.date, inSameDayAs: date) || !plannedIDs.contains($0.id)
@@ -1797,7 +1744,7 @@ final class AppModel: ObservableObject {
             draft,
             taskID: id,
             previousCycles: previousCycles,
-            protectedRanges: protectedRestRanges
+            protectedRanges: []
         ) else {
             if tomorrow, let index = tomorrowTasks.firstIndex(where: { $0.id == id }) {
                 tomorrowTasks[index].cycles = previousCycles
@@ -1868,8 +1815,7 @@ final class AppModel: ObservableObject {
             $0.hasScheduledTime && $0.startMinute >= threshold && $0.id != excludedID
                 && !isTimelineAnchor($0)
         }.map(\.id))
-        var occupied: [Range<Int>] = protectedRestRanges
-        occupied += draft.compactMap { task in
+        var occupied: [Range<Int>] = draft.compactMap { task in
             guard task.hasScheduledTime, !movingIDs.contains(task.id) else { return nil }
             return task.startMinute..<task.endMinute
         }
@@ -1896,12 +1842,31 @@ final class AppModel: ObservableObject {
         return task.fixedRole != nil || task.isRoutineBlock || title == "rest" || title == "break"
     }
 
-    private var protectedRestRanges: [Range<Int>] {
-        [300..<360, 660..<720, 1_020..<1_080, 1_380..<1_440]
-    }
 
     func addTask() {
         addTask(in: nil)
+    }
+
+    func addTaskToToday() {
+        guard isInsidePlanningHours else {
+            addTask()
+            return
+        }
+        let cycle = clock.minuteOfDay(for: snapshot.cycleStart)
+        guard let start = validator.firstUnusedSlot(
+            in: tasks, startingAt: max(cycle, activeSegment.startMinute),
+            before: activeSegment.endMinute, reserveLegacyRest: false
+        ) else {
+            beginEditingPlan()
+            errorMessage = "No open slot remains. Edit an existing task in this block."
+            return
+        }
+        beginEditingPlan()
+        let task = PlanTask(title: "New task", startMinute: start, cycles: 1, mvp: "", quickCapture: true)
+        registerTaskUndo(actionName: "Add Task", persistence: .none)
+        tasks.append(task)
+        registerNewTask(task.id)
+        markPlanDirty()
     }
 
     func addTask(in segment: PlanningSegment?) {
@@ -1910,7 +1875,7 @@ final class AppModel: ObservableObject {
         let nextStart: Int
         if let segment {
             guard let slot = validator.firstUnusedSlot(
-                in: tasks, startingAt: segment.startMinute, before: segment.endMinute
+                in: tasks, startingAt: segment.startMinute, before: segment.endMinute, reserveLegacyRest: false
             ) else {
                 errorMessage = "No unused half-hour slot remains in the \(displayName(for: segment))."
                 return
@@ -1937,7 +1902,7 @@ final class AppModel: ObservableObject {
     func addTask(startingAt start: Int, before end: Int) {
         userRequestedEditing = true
         isEditingPlan = true
-        guard let slot = validator.firstUnusedSlot(in: tasks, startingAt: start, before: end) else {
+        guard let slot = validator.firstUnusedSlot(in: tasks, startingAt: start, before: end, reserveLegacyRest: false) else {
             errorMessage = "No unused half-hour slot remains in this time range."
             return
         }
@@ -2153,7 +2118,7 @@ final class AppModel: ObservableObject {
             }.map(\.task) + [movedTask]
         }
         let issues = validator.validate(
-            tasks: sameDay, profile: resolver.profile(for: date), minimumCycles: 0,
+            tasks: sameDay, profile: .manual, minimumCycles: 0,
             requireFixedTasks: false, requireTaskDetails: false, scheduledDate: date, now: now
         )
         let blockers = issues.filter { $0.severity == .error }
@@ -2223,7 +2188,7 @@ final class AppModel: ObservableObject {
         let sameDay = (agendaTasks + [entry]).filter { WallClock.dhakaCalendar().isDate($0.date, inSameDayAs: date) }.map(\.task)
         let issues = validator.validate(
             tasks: sameDay,
-            profile: resolver.profile(for: date),
+            profile: .manual,
             minimumCycles: 0,
             requireFixedTasks: false,
             requireTaskDetails: false,
@@ -2313,7 +2278,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, let self, self.tomorrowIsDirty, let worker = self.worker else { return }
             let edited = self.tomorrowTasks
-            let profile = self.resolver.profile(for: self.tomorrowDate)
+            let profile = DayProfile.manual
             do {
                 try await worker.saveAgendaEdits(date: self.tomorrowDate, tasks: edited, profile: profile.kind)
                 self.tomorrowBaselineTasks = edited
@@ -2650,9 +2615,7 @@ final class AppModel: ObservableObject {
 
         if previousQuotaKey != currentQuotaKey {
             unplannedWorkQuotaKey = currentQuotaKey
-            unplannedWorkBlocksUsed = 0
             screenBreakSkipsUsed = 0
-            refreshUnplannedWorkUsage(at: date, quotaKey: currentQuotaKey)
             refreshScreenBreakSkipUsage(at: date, quotaKey: currentQuotaKey)
         }
 
@@ -2663,7 +2626,6 @@ final class AppModel: ObservableObject {
             // Clear day-scoped state immediately. This prevents the old day
             // from remaining visible during the asynchronous database read
             // and resets the planning gate against the new Dhaka date.
-            dayProfile = resolver.profile(for: date)
             activeSegment = validator.segment(at: date)
             tasks = []
             baselineTasks = []
@@ -2677,7 +2639,6 @@ final class AppModel: ObservableObject {
             overlayPauseUntil = nil
             attemptedFinalCaptureDay = nil
             screenBreakSkipsUsed = 0
-            unplannedWorkBlocksUsed = 0
             aiDailyUsage = .zero
             cycleReviewFollowUpID = nil
             if let worker {
@@ -2718,11 +2679,11 @@ final class AppModel: ObservableObject {
         }
 
         let restriction = refocusPlusEnabled
-            ? RefocusPlusPolicy.phase(at: date, startedAt: entertainmentStartedAt).appRestriction
+            && plusEntertainmentEnabled ? RefocusPlusPolicy.phase(at: date, startedAt: entertainmentStartedAt).appRestriction
             : nil
         entertainmentAppMonitor.enforce(restriction, at: date) { [weak self] issue in
             guard let self else { return }
-            let effectiveIssue = refocusPlusEnabled
+            let effectiveIssue = refocusPlusEnabled && plusEntertainmentEnabled
                 && RefocusPlusPolicy.phase(at: Date(), startedAt: entertainmentStartedAt).appRestriction != nil
                 ? issue : nil
             if entertainmentAppIssue != effectiveIssue { entertainmentAppIssue = effectiveIssue }
@@ -2774,22 +2735,15 @@ final class AppModel: ObservableObject {
             return
         }
 
-        // Planning gates apply from the morning routine through 23:00. The
-        // 18:00 save covers only the normal evening through 21:30; at 21:30 a
-        // separate late-night gate deliberately relocks until 23:00 is saved.
-        guard minute >= 330 && minute < PlanningSegment.lateNight.endMinute else {
+        // The four planning gates apply from 06:00 through 23:00.
+        guard isInsidePlanningHours else {
             if isArmed { isArmed = false }
             if overlayController.mode == .planningGate { overlayController.hide() }
             if isBreakVisible { isBreakVisible = false }
             return
         }
 
-        // An incomplete Today plan is a persistent planning gate. It is not a
-        // five-minute break and therefore does not expire at a clock boundary.
-        // An exhausted/protected block with no remaining work is different:
-        // it should not cover the dashboard until the next block begins.
         guard isPlanningGateRequired else {
-            if isArmed { isArmed = false }
             if overlayController.mode == .planningGate { overlayController.hide() }
             if isBreakVisible { isBreakVisible = false }
             return
@@ -2798,6 +2752,8 @@ final class AppModel: ObservableObject {
         guard isPlanCommitted else {
             if isArmed { isArmed = false }
             if overlayController.mode != .planningGate {
+                isEditingPlan = true
+                validationIssues = currentValidation(tasks)
                 overlayController.showPlanning(model: self)
             }
             if !isBreakVisible { isBreakVisible = true }
@@ -2810,15 +2766,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func refreshUnplannedWorkUsage(at date: Date, quotaKey: String) {
-        guard let worker else { return }
-        Task { [weak self] in
-            guard let self,
-                  let count = try? await worker.unplannedWorkReleaseCount(at: date),
-                  self.unplannedWorkQuotaKey == quotaKey else { return }
-            self.unplannedWorkBlocksUsed = count
-        }
-    }
 
     private func refreshScreenBreakSkipUsage(at date: Date, quotaKey: String) {
         guard let worker else { return }
@@ -2995,18 +2942,10 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     private func refreshPlanningState(at date: Date) -> Bool {
-        let resolvedProfile = resolver.profile(for: date)
         let resolvedSegment = validator.segment(at: date)
-        let resolvedMinimum = validator.requiredCycles(
-            in: resolvedSegment, at: date, profile: resolvedProfile, tasks: tasks
-        )
-        let changed = resolvedProfile != dayProfile
-            || resolvedSegment != activeSegment
-            || resolvedMinimum != requiredCycleMinimum
-        if resolvedProfile != dayProfile { dayProfile = resolvedProfile }
-        if resolvedSegment != activeSegment { activeSegment = resolvedSegment }
-        if resolvedMinimum != requiredCycleMinimum { requiredCycleMinimum = resolvedMinimum }
-        return changed
+        guard resolvedSegment != activeSegment else { return false }
+        activeSegment = resolvedSegment
+        return true
     }
 
     func isBlocking(_ issue: PlanValidationIssue) -> Bool {
@@ -3015,94 +2954,36 @@ final class AppModel: ObservableObject {
     }
 
     private func currentValidation(_ candidate: [PlanTask]) -> [PlanValidationIssue] {
-        let minimumCycles = validator.requiredCycles(
-            in: activeSegment, at: now, profile: dayProfile, tasks: candidate
-        )
-        let issues = validator.validate(
+        var issues = validator.validate(
             tasks: candidate,
             profile: dayProfile,
-            minimumCycles: minimumCycles,
+            minimumCycles: 0,
             requireFixedTasks: false,
             requireTaskDetails: true,
             countedSegment: activeSegment,
             scheduledDate: now,
             now: now
         )
-        // Zero capacity is a gate signal, not a task error. When a block has
-        // no current/future focus work, completed tasks and protected routine
-        // time must not leave a stale red warning in the dashboard. If there
-        // is future work, its concrete validation issues (collision, missing
-        // details, or protected-window conflict) are still returned above.
+        if noPlanBlockEnabled && isInsidePlanningHours,
+           !validator.hasRemainingManualWork(in: activeSegment, at: now, tasks: candidate) {
+            issues.append(.insufficientCycles(actual: 0, required: 1))
+        }
         return issues
     }
 
-    private func tomorrowRequiredCycles(_ segment: PlanningSegment, tasks: [PlanTask]) -> Int {
-        var parts = WallClock.dhakaCalendar().dateComponents([.year, .month, .day], from: tomorrowDate)
-        parts.hour = segment.startMinute / 60
-        parts.minute = segment.startMinute % 60
-        let start = WallClock.dhakaCalendar().date(from: parts) ?? tomorrowDate
-        return validator.requiredCycles(
-            in: segment,
-            at: start,
-            profile: resolver.profile(for: tomorrowDate),
-            tasks: tasks
-        )
-    }
 
     private func validateTomorrow(_ candidate: [PlanTask]) -> [PlanValidationIssue] {
-        var issues = validator.validate(
+        validator.validate(
             tasks: candidate,
-            profile: resolver.profile(for: tomorrowDate),
+            profile: .manual,
             minimumCycles: 0,
             requireFixedTasks: false,
             requireTaskDetails: true,
             scheduledDate: tomorrowDate,
             now: now
         )
-        // Tomorrow is saved only through 21:30. Late Night is intentionally
-        // initialized after 21:30 on the actual day.
-        for segment in PlanningSegment.preplannedCases {
-            let actual = candidate.reduce(0) { $0 + $1.planningCycles(in: segment) }
-            let required = tomorrowRequiredCycles(segment, tasks: candidate)
-            if actual < required {
-                issues.append(.insufficientSegment(segment: segment, actual: actual, required: required))
-            }
-        }
-        return issues
     }
 
-    private func withRecurringFixedTasks(_ existing: [PlanTask], addMissing: Bool = true) -> [PlanTask] {
-        var seen = Set<UUID>()
-        var result = existing.filter { seen.insert($0.id).inserted }
-        for fixed in FixedPlanTasks.daily() {
-            if let index = result.firstIndex(where: {
-                if $0.fixedRole == fixed.fixedRole || $0.title.caseInsensitiveCompare(fixed.title) == .orderedSame { return true }
-                switch fixed.fixedRole {
-                case .dayAnalysis: return $0.startMinute == 1200 && $0.title.localizedCaseInsensitiveContains("day analysis")
-                case .planTomorrow: return $0.startMinute == 1230 && $0.title.localizedCaseInsensitiveContains("plan tomorrow")
-                case .revision: return $0.startMinute == 1260 && $0.title.localizedCaseInsensitiveContains("revision")
-                case nil: return false
-                }
-            }) {
-                result[index].fixedRole = fixed.fixedRole
-                result[index].title = fixed.title
-                result[index].startMinute = fixed.startMinute
-                if fixed.fixedRole != .planTomorrow { result[index].cycles = 1 }
-                if result[index].mvp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result[index].mvp = fixed.mvp }
-                for subtask in fixed.coreTasks where !result[index].coreTasks.contains(where: {
-                    $0.title.caseInsensitiveCompare(subtask.title) == .orderedSame
-                }) {
-                    result[index].coreTasks.append(subtask)
-                }
-                while result[index].coreTasks.count < 3 {
-                    result[index].coreTasks.append(fixed.coreTasks[result[index].coreTasks.count])
-                }
-            } else if addMissing {
-                result.append(fixed)
-            }
-        }
-        return result.sorted(by: { $0.startMinute < $1.startMinute })
-    }
 
     private func agendaSort(_ lhs: AgendaTask, _ rhs: AgendaTask) -> Bool {
         if lhs.date != rhs.date { return lhs.date < rhs.date }
@@ -3177,6 +3058,7 @@ final class AppModel: ObservableObject {
         browserLimitTask?.cancel()
         let monitor = BrowserLimitMonitor(
             worker: worker,
+            currentRestrictions: { [weak self] in (self?.refocusPlusEnabled == true, self?.plusEntertainmentEnabled == true) },
             canUsePlusAI: { [weak self] in self?.canUsePlusAI == true },
             classifyPage: { [weak self] page in
                 guard let self, await self.canUsePlusAI else { throw CancellationError() }
@@ -3198,34 +3080,55 @@ final class AppModel: ObservableObject {
             if browserLimitAvailableAt != state.availableAt { browserLimitAvailableAt = state.availableAt }
             if browserLimitBudgetSeconds != state.limitSeconds { browserLimitBudgetSeconds = state.limitSeconds }
             if browserExtensionsRemaining != state.extensionsRemaining { browserExtensionsRemaining = state.extensionsRemaining }
-            browserExtensionNotice.update(until: state.extensionOfferDeadline) { [weak self] deadline in
+            browserExtensionNotice.update(until: refocusPlusEnabled ? state.extensionOfferDeadline : nil) { [weak self] deadline in
                 self?.extendBrowserLimit(offeredUntil: deadline)
             }
             if browserLimitStatus != state.message { browserLimitStatus = state.message }
             if closedBrowserTabs != state.closedTabs { closedBrowserTabs = state.closedTabs }
             if entertainmentStartedAt != state.entertainmentStartedAt { entertainmentStartedAt = state.entertainmentStartedAt }
             if entertainmentStatus != state.entertainmentStatus { entertainmentStatus = state.entertainmentStatus }
-            if refocusPlusEnabled, let deadline = state.newEntertainmentDeadline {
+            entertainmentChoiceNotice.update(refocusPlusEnabled && plusEntertainmentEnabled ? state.entertainmentOffer : nil) { [weak self] id, start in
+                Task { await self?.browserLimitMonitor?.answerEntertainmentOffer(id: id, start: start) }
+            }
+            if refocusPlusEnabled, plusEntertainmentEnabled, let deadline = state.newEntertainmentDeadline {
                 entertainmentNotice.show(until: deadline)
             }
         }
         browserLimitMonitor = monitor
         browserLimitTask = Task { [weak self] in
             do {
-                let settings = try await worker.loadBrowserLimitSettings()
-                self?.browserLimitSettings = settings
-                self?.browserLimitDomainsDraft = settings.trackedDomains.joined(separator: ", ")
+                var settings = try await worker.loadBrowserLimitSettings()
+                do {
+                    guard let self else { return }
+                    if UserDefaults.standard.object(forKey: Self.plusMasterKey) == nil {
+                        // Preserve hourly-only settings without enabling the
+                        // curfew or app restrictions on those Macs.
+                        let previouslyPlus = refocusPlusEnabled
+                        if settings.enabled && !previouslyPlus {
+                            plusEntertainmentEnabled = false
+                            UserDefaults.standard.set(false, forKey: Self.plusEntertainmentKey)
+                            refocusPlusAIEnabled = false
+                            UserDefaults.standard.set(false, forKey: "refocus.plus.ai.enabled")
+                        }
+                        refocusPlusEnabled = previouslyPlus || settings.enabled
+                        UserDefaults.standard.set(refocusPlusEnabled, forKey: Self.plusMasterKey)
+                    }
+                    settings.enabled = refocusPlusEnabled
+                    browserLimitSettings = settings
+                    browserLimitDomainsDraft = settings.trackedDomains.joined(separator: ", ")
+                }
                 await monitor.configure(settings)
                 await monitor.prepare()
                 while !Task.isCancelled {
                     guard let self else { return }
                     let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                     await monitor.poll(frontmostBundleID: bundleID, plusEnabled: self.refocusPlusEnabled,
+                                       entertainmentEnabled: self.plusEntertainmentEnabled,
                                        entertainmentRules: self.entertainmentRules)
                     try await Task.sleep(for: .seconds(await monitor.nextPollDelay()))
                 }
             } catch {
-                self?.browserLimitStatus = "Could not start browser limits: \(error.localizedDescription)"
+                self?.browserLimitStatus = "Could not start ReFocus Plus: \(error.localizedDescription)"
             }
         }
     }

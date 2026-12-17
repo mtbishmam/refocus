@@ -1006,29 +1006,70 @@ do {
         )
         try expect(parsed.tasks.first?.description == task.description, "Markdown round-trip lost task description")
     }
-    try check("Diff defaults do not initialize a block; explicit save captures the displayed plan") {
+    try check("New dates and unsaved Diff have no defaults; first save captures only user tasks") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-default-diff-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let store = try RefocusStore(databaseURL: temporary.appendingPathComponent("refocus.sqlite3"), calendar: calendar)
         try store.importLegacy(today: nil, tomorrow: nil, agenda: [], templates: [], streaks: [])
         let day = try date("2026-08-12", format: "yyyy-MM-dd")
-        _ = try store.ensurePredefinedRoutineBlocks(on: day)
         let fallback = try store.planSnapshotsForDiff(on: day)
-        try expect(fallback.initial[.morning]?.isEmpty == false, "Morning default Diff baseline missing")
-        try expect(fallback.initial[.afternoon]?.isEmpty == false, "Afternoon default Diff baseline missing")
-        try expect(fallback.initialCapturedAt[.morning] == nil && fallback.initialCapturedAt[.afternoon] == nil, "Default baseline pretended to be saved")
-        let unsavedPlan = try require(store.loadPlan(date: day), "Day plan missing")
-        try expect(unsavedPlan.initialSegments.isEmpty, "Diff fallback unlocked planning")
+        try expect(fallback.initial.isEmpty && fallback.initialCapturedAt.isEmpty, "Diff fabricated a default baseline")
+        let unsavedPlan = try store.loadPlan(date: day)
+        try expect(unsavedPlan == nil, "Reading Diff created a day plan")
 
-        var displayed = try store.tasks(on: day)
-        let morningIndex = try require(displayed.firstIndex(where: { $0.predefinedKind == .mashup }), "Default morning task missing")
-        displayed[morningIndex].title = "Edited before first save"
+        let displayed = [PlanTask(title: "My first task", startMinute: 360, cycles: 1)]
         try store.savePlan(date: day, tasks: displayed, profile: .standard, segment: .morning)
         let stored = try require(store.planSnapshots(on: day), "Saved Initial missing")
-        try expect(stored.initial[.morning]?.contains(where: { $0.title == "Edited before first save" }) == true, "First save did not capture the edited displayed plan")
+        try expect(stored.initial[.morning] == displayed, "First save did not capture the user's work")
         try expect(stored.initialCapturedAt[.morning] != nil, "Explicit save timestamp missing")
         try expect(stored.initial[.afternoon] == nil, "Saving Morning incorrectly initialized Afternoon")
+    }
+    try check("Retiring defaults keeps user tasks, older dates, and the immutable Initial") {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-manual-plan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try RefocusStore(databaseURL: dir.appendingPathComponent("refocus.sqlite3"), calendar: calendar)
+        let today = try date("2026-08-12", format: "yyyy-MM-dd")
+        let yesterday = try date("2026-08-11", format: "yyyy-MM-dd")
+        let tomorrow = try date("2026-08-13", format: "yyyy-MM-dd")
+        let generated = PredefinedRoutineBlocks.daily(for: today, calendar: calendar)
+        let past = try require(PredefinedRoutineBlocks.daily(for: yesterday, calendar: calendar).first, "Missing historical fixture")
+        let fixed = try require(FixedPlanTasks.daily().first, "Missing fixed fixture")
+        let user = PlanTask(title: "Morning Routine", startMinute: 540, cycles: 1, mvp: "My own task")
+        try store.saveScheduledEntries([AgendaTask(date: yesterday, task: past), AgendaTask(date: tomorrow, task: fixed)])
+        try store.savePlan(date: today, tasks: generated + [user], profile: .standard, segment: .morning)
+        let before = try store.planSnapshots(on: today)
+        let changed = try store.retireDefaultBlocks(asOf: today)
+        let todayTasks = try store.tasks(on: today)
+        let pastTasks = try store.tasks(on: yesterday)
+        let futureTasks = try store.tasks(on: tomorrow)
+        let after = try store.planSnapshots(on: today)
+        let repeated = try store.retireDefaultBlocks(asOf: today)
+        try expect(changed == [today, tomorrow] && todayTasks == [user] && futureTasks.isEmpty && pastTasks == [past],
+                   "Removal did not respect provenance and date")
+        try expect(before?.initial == after?.initial && after?.modified[.morning] == [user] && repeated.isEmpty,
+                   "Retirement changed Initial or did not refresh Modified idempotently")
+        try store.saveCompletePlan(date: tomorrow, tasks: [user], profile: .standard, initializeOnlyPlanned: true)
+        let sparse = try store.loadPlan(date: tomorrow)
+        try expect(sparse?.initialSegments == [.morning], "A sparse Tomorrow save initialized empty planning blocks")
+    }
+    try check("One remaining scheduled manual task satisfies the active block with no virtual Rest") {
+        let moment = try date("2026-08-12 11:10:00")
+        let validator = PlanValidator()
+        let work = PlanTask(title: "Work", startMinute: 660, cycles: 1, quickCapture: true)
+        var completed = work
+        completed.isComplete = true
+        var untimed = work
+        untimed.timeAssigned = false
+        try expect(validator.hasRemainingManualWork(in: .morning, at: moment, tasks: [work], calendar: calendar),
+                   "One scheduled task did not count")
+        try expect(!validator.hasRemainingManualWork(in: .morning, at: moment, tasks: [completed, untimed], calendar: calendar),
+                   "Completed or untimed tasks unlocked the block")
+        try expect(validator.firstUnusedSlot(in: [], startingAt: 660, before: 720, reserveLegacyRest: false) == 660,
+                   "A retired Rest window still blocked slot selection")
+        try expect(validator.validate(tasks: [work], profile: .manual, minimumCycles: 0, requireFixedTasks: false,
+                                      scheduledDate: moment, now: moment, calendar: calendar).isEmpty,
+                   "A task in a retired Rest window failed validation")
     }
     try check("Later saves preserve Initial and refresh Modified snapshots") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-snapshot-check-\(UUID().uuidString)")
@@ -1976,17 +2017,53 @@ do {
         let expired = try date("2026-12-14 01:20:00")
         let reset = try date("2026-12-14 08:00:00")
         let deniedBeforeResetAt = try date("2026-12-14 07:59:59")
-        let deniedCurfew = try store.startEntertainmentIfReady(at: curfew)
-        let first = try store.startEntertainmentIfReady(at: start)
+        let deniedCurfew = try store.confirmEntertainmentIfReady(at: curfew)
+        let first = try store.confirmEntertainmentIfReady(at: start)
         let reopened = try RefocusStore(databaseURL: url, calendar: calendar)
         let persisted = try reopened.entertainmentStartedAt()
-        let deniedActive = try reopened.startEntertainmentIfReady(at: start.addingTimeInterval(60))
-        let deniedExpired = try reopened.startEntertainmentIfReady(at: expired)
-        let deniedBeforeReset = try reopened.startEntertainmentIfReady(at: deniedBeforeResetAt)
-        let next = try reopened.startEntertainmentIfReady(at: reset)
+        let deniedActive = try reopened.confirmEntertainmentIfReady(at: start.addingTimeInterval(60))
+        let deniedExpired = try reopened.confirmEntertainmentIfReady(at: expired)
+        let deniedBeforeReset = try reopened.confirmEntertainmentIfReady(at: deniedBeforeResetAt)
+        let next = try reopened.confirmEntertainmentIfReady(at: reset)
         try expect(deniedCurfew == nil && first == start && persisted == start, "Session did not persist or began during curfew")
         try expect(deniedActive == nil && deniedExpired == nil && deniedBeforeReset == nil && next == reset,
                    "Session restarted before reset or was still locked at 08:00")
+    }
+    try check("Entertainment requires consent and declines use the same hourly pool") {
+        let now = try date("2026-12-13 19:10:00")
+        let later = now.addingTimeInterval(21_600)
+        let rule = "mangafire.to"
+        var prompt = RefocusPlusPolicy.EntertainmentPrompt()
+        func mode(_ phase: RefocusPlusPolicy.Phase, _ deferred: Bool) -> RefocusPlusPolicy.WebsiteMode {
+            RefocusPlusPolicy.websiteMode(phase: phase, entertainmentRule: rule, hourlyRule: nil, deferred: deferred)
+        }
+        try expect(mode(.ready, false) == .ask && mode(.ready, true) == .hourly(rule), "An entertainment-only site bypassed consent or hourly fallback")
+        try expect(mode(.entertainment(until: later), false) == .entertainment, "Confirmed entertainment was also hourly metered")
+        try expect(mode(.finished(until: later), true) == .blocked && mode(.curfew(until: later), true) == .blocked,
+                   "Hourly choice bypassed the lockout")
+        try expect(RefocusPlusPolicy.websiteMode(phase: .entertainment(until: later), entertainmentRule: nil,
+                                                hourlyRule: "instagram.com", deferred: false) == .hourly("instagram.com"),
+                   "A verified session stopped tracking unrelated hourly sites")
+        prompt.request(key: rule, site: rule, supportsHourly: true, at: now)
+        let offer = try require(prompt.offer, "Missing offer")
+        try expect(!prompt.respond(id: UUID(), at: now), "An old or unrelated prompt was accepted")
+        try expect(!prompt.respond(id: offer.id, at: offer.deadline), "An expired offer was accepted")
+        try expect(prompt.isDeferred(rule, at: offer.deadline) && prompt.offer == nil, "An ignored offer was not deferred")
+        try expect(!prompt.isDeferred(rule, at: BrowserUsagePolicy.hour(containing: now).end),
+                   "The next hour did not reset the request")
+    }
+    try check("Closed tab history groups duplicates, retains the newest receipt and searches locally") {
+        let start = try date("2026-12-13 19:10:00")
+        let url = "https://www.youtube.com/watch?v=example"
+        let older = ClosedBrowserTab(url: url, title: "Old title", browserBundleID: "com.brave.Browser",
+                                     browserName: "Brave", closedAt: start)
+        let newer = ClosedBrowserTab(url: url, title: "Focus tips", browserBundleID: "com.google.Chrome",
+                                     browserName: "Chrome", closedAt: start.addingTimeInterval(10))
+        let groups = ClosedTabHistory.entries(from: [older, newer])
+        try expect(groups.count == 1 && groups.first?.latest == newer && groups.first?.count == 2,
+                   "Repeated closures appeared as separate links or picked an old receipt")
+        try expect(groups.first?.site == "youtube.com" && groups.first?.matches("focus chrome") == true
+                   && groups.first?.matches("unrelated") == false, "History search misidentified a link")
     }
     try check("Entertainment rules stay compact and cover the configured sites without unrelated sites") {
         let sites = BrowserLimitSettings(trackedDomains: EntertainmentSiteDefaults.rules)
@@ -2224,6 +2301,11 @@ do {
             TemporaryBreakPolicy.end(startedAt: breakStart, minutes: 1, nextScreenBreakAt: screenBreakStart) == breakStart.addingTimeInterval(60),
             "A one-minute break was incorrectly extended to the screen break"
         )
+        try expect(
+            TemporaryBreakPolicy.end(startedAt: screenBreakStart.addingTimeInterval(-15), minutes: 1,
+                                     nextScreenBreakAt: screenBreakStart) == screenBreakStart,
+            "A one-minute planning pause hid the beginning of a scheduled screen break"
+        )
     }
     try check("Reminders persist, become due on half-hour boundaries, and stop after answers") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-reminders-\(UUID().uuidString)")
@@ -2318,6 +2400,43 @@ do {
         let nextDayUsage = try store.aiUsage(on: nextDay)
         try expect(nextDayUsage == .zero, "AI token usage leaked into another day")
     }
+    try check("Streamed AI tool calls follow output order, not opaque item IDs") {
+        var order = AIResponseToolOrder()
+        order.record(id: "aaa", outputIndex: 3)
+        order.record(id: "zzz", outputIndex: 1)
+        order.record(id: "mmm", outputIndex: 2)
+        order.record(id: "zzz", outputIndex: 1)
+        try expect(order.orderedIDs == ["zzz", "mmm", "aaa"], "Tool calls were reordered by ID or duplicated")
+    }
+    try check("AI task lists continue from the verified start instead of a model-guessed time") {
+        var plan = try require(AISequentialPlan(prompt: """
+        add tasks starting from 1:30 pm
+        Starting from Eigenvector, here’s your 30-minute study cycle at 1× speed.
+        1 0:00–0:30 Eigenvector: 0:00–30:00
+        2 0:30–1:00 Eigenvector → Diagonalization
+        """), "The requested start was not recognized")
+        try expect(plan.nextMinute == 810 && !plan.hasWritten, "1:30 pm did not resolve to 13:30")
+        let firstID = UUID()
+        plan.recordVerifiedTask(id: firstID, endingAt: 840)
+        try expect(plan.handledTaskIDs.contains(firstID), "A previously placed task could be matched again")
+        try expect(plan.nextAvailableStart(cycles: 1, occupied: [810..<840]) == 840,
+                   "Second task did not start at 14:00")
+        plan.recordVerifiedTask(id: UUID(), endingAt: 870)
+        try expect(plan.nextAvailableStart(cycles: 2, occupied: [870..<930]) == 930,
+                   "Sequence did not skip an occupied slot")
+        plan.recordVerifiedTask(id: UUID(), endingAt: 1_440)
+        try expect(plan.nextAvailableStart(cycles: 1, occupied: []) == nil, "Sequence crossed midnight")
+    }
+    try check("AI sequences respect explicit individual times and 24-hour starts") {
+        try expect(AISequentialPlan(prompt: "Add tasks starting at 13:30")?.nextMinute == 810,
+                   "24-hour start was not recognized")
+        try expect(AISequentialPlan(prompt: "Add tasks starting at 1:30 pm; 2 pm: review") == nil,
+                   "Explicit per-task times were overridden")
+        try expect(AISequentialPlan(prompt: "Schedule tasks starting at 13:30\n14:30 - Review") == nil,
+                   "Explicit 24-hour task times were overridden")
+        try expect(AISequentialPlan(prompt: "Add tasks starting at 12 am")?.nextMinute == 0,
+                   "Midnight conversion failed")
+    }
     try check("Duration expansion consumes an empty adjacent cycle without shifting later tasks") {
         let anchorID = UUID()
         let expanded = PlanTask(id: anchorID, title: "Current task", startMinute: 1_020, cycles: 2)
@@ -2356,6 +2475,23 @@ do {
             [expanded, later], taskID: anchorID, previousCycles: 1, protectedRanges: []
         )
         try expect(result == nil, "Expansion past midnight should fail atomically")
+    }
+    try check("Full YouTube replaces the Shorts rule without resetting other limits") {
+        let old = BrowserLimitSettings(enabled: true, minutesPerHour: 8,
+                                       trackedDomains: ["facebook.com", "youtube.com/shorts", "example.com/only"])
+        let migrated = old.includingAllYouTube
+        try expect(migrated.enabled && migrated.minutesPerHour == 8
+                   && migrated.trackedDomains.contains("example.com/only"),
+                   "YouTube migration overwrote unrelated settings")
+        for url in ["https://www.youtube.com/watch?v=abc", "https://m.youtube.com/shorts/abc",
+                    "https://youtu.be/abc", "https://www.youtube-nocookie.com/embed/abc"] {
+            try expect(migrated.trackedRule(for: url) != nil, "An ordinary YouTube link bypassed Website Limits")
+        }
+        try expect(!migrated.trackedDomains.contains("youtube.com/shorts"), "Migration left a redundant Shorts-only entry")
+        let noYouTube = BrowserLimitSettings(trackedDomains: migrated.trackedDomains.filter { !BrowserLimitSettings.isYouTubeRule($0) })
+        try expect(noYouTube.trackedRule(for: "https://www.youtube.com/watch?v=abc") == nil
+                   && noYouTube.trackedRule(for: "https://www.facebook.com") != nil,
+                   "Removing YouTube from a replacement list also changed unrelated sites")
     }
     try check("Browser limits, rolling usage, and closed tabs persist locally") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-browser-limits-\(UUID().uuidString)")

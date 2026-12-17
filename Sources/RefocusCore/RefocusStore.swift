@@ -169,18 +169,15 @@ public final class RefocusStore: @unchecked Sendable {
               let settings = try? decoder.decode(BrowserLimitSettings.self, from: data) else {
             return .default
         }
-        var normalized = BrowserLimitSettings(
+        let normalized = BrowserLimitSettings(
             enabled: settings.enabled,
             minutesPerHour: settings.minutesPerHour,
             trackedDomains: settings.trackedDomains
         )
-        if try scalar("SELECT value FROM meta WHERE key = 'browser_limit_path_rules_migrated_v1'") != "1" {
-            if normalized.trackedRule(for: "https://www.youtube.com/shorts") == nil {
-                normalized.trackedDomains = BrowserLimitSettings.normalizedDomains(
-                    normalized.trackedDomains + ["youtube.com/shorts"]
-                )
-            }
-            try saveBrowserLimitSettings(normalized)
+        if try scalar("SELECT value FROM meta WHERE key = 'browser_limit_all_youtube_v1'") != "1" {
+            let migrated = normalized.includingAllYouTube
+            try saveBrowserLimitSettings(migrated)
+            return migrated
         }
         return normalized
     }
@@ -197,7 +194,7 @@ public final class RefocusStore: @unchecked Sendable {
             [.text(encoded)]
         )
         try execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES('browser_limit_path_rules_migrated_v1', '1')"
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('browser_limit_all_youtube_v1', '1')"
         )
     }
 
@@ -208,17 +205,19 @@ public final class RefocusStore: @unchecked Sendable {
     }
 
     public func entertainmentStartedAt() throws -> Date? {
-        try scalar("SELECT value FROM meta WHERE key = 'plus_entertainment_started_at_v1'")
+        // Older builds started sessions without approval. Do not carry those
+        // sessions into the confirmed-only policy (or reset hourly usage).
+        try scalar("SELECT value FROM meta WHERE key = 'plus_entertainment_confirmed_at_v2'")
             .flatMap(Double.init)
             .flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0) : nil }
     }
 
-    public func startEntertainmentIfReady(at now: Date) throws -> Date? {
+    public func confirmEntertainmentIfReady(at now: Date) throws -> Date? {
         var result: Date?
         try transaction {
             guard RefocusPlusPolicy.phase(at: now, startedAt: try entertainmentStartedAt()) == .ready else { return }
             try execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES('plus_entertainment_started_at_v1', ?)",
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('plus_entertainment_confirmed_at_v2', ?)",
                 [.text(String(now.timeIntervalSince1970))]
             )
             result = now
@@ -363,7 +362,7 @@ public final class RefocusStore: @unchecked Sendable {
         try execute("DELETE FROM browser_closed_tabs WHERE id = ?", [.text(id.uuidString.lowercased())])
     }
 
-    public func recentClosedBrowserTabs(limit: Int = 30) throws -> [ClosedBrowserTab] {
+    public func recentClosedBrowserTabs(limit: Int = 100) throws -> [ClosedBrowserTab] {
         var tabs: [ClosedBrowserTab] = []
         try query(
             """
@@ -434,26 +433,33 @@ public final class RefocusStore: @unchecked Sendable {
         )
     }
 
-    /// Diff-only baseline. An unsaved Morning or Afternoon block compares
-    /// against that date's deterministic predefined routine, but remains
-    /// uninitialized for the planning gate. A nil capture timestamp marks the
-    /// baseline as a default fallback rather than a successful user save.
     public func planSnapshotsForDiff(on date: Date) throws -> PlanSnapshots {
-        let stored = try planSnapshots(on: date)
-        let profile = stored?.profile ?? RoutineProfileResolver(calendar: calendar).profile(for: date).kind
-        var initial = stored?.initial ?? [:]
-        let defaults = PredefinedRoutineBlocks.daily(for: date, calendar: calendar)
-        for segment in [PlanningSegment.morning, .afternoon] where initial[segment] == nil {
-            initial[segment] = defaults.filter {
-                segment.contains($0) || $0.planningCycles(in: segment) > 0
+        try planSnapshots(on: date) ?? PlanSnapshots(profile: .standard, initial: [:], modified: [:])
+    }
+
+    /// Remove only system-marked defaults from the working timeline. Keep the
+    /// tombstoned payload, historical task rows, and immutable snapshots.
+    @discardableResult
+    public func retireDefaultBlocks(asOf date: Date = Date()) throws -> [Date] {
+        var retired: [(String, Date)] = []
+        try query(
+            "SELECT id, scheduled_date, payload FROM tasks WHERE deleted = 0 AND scheduled_date >= ?",
+            [.text(dayKey(date))]
+        ) { row in
+            guard let id = row.text(0), let day = row.text(1).flatMap(parseDay),
+                  let payload = row.blob(2), let task = try? decoder.decode(PlanTask.self, from: payload),
+                  task.isRoutineBlock || task.fixedRole != nil else { return }
+            retired.append((id, day))
+        }
+        guard !retired.isEmpty else { return [] }
+        let dates = Set(retired.map { $0.1 }).sorted()
+        try transaction {
+            for (id, _) in retired { try tombstoneTask(id: id) }
+            for day in dates where try loadPlan(date: day)?.initialSegments.isEmpty == false {
+                try refreshPlanMetadata(date: day, tasks: tasks(on: day), profile: .standard, segment: .morning)
             }
         }
-        return PlanSnapshots(
-            profile: profile,
-            initial: initial,
-            modified: stored?.modified ?? [:],
-            initialCapturedAt: stored?.initialCapturedAt ?? [:]
-        )
+        return dates
     }
 
     @discardableResult
@@ -565,7 +571,7 @@ public final class RefocusStore: @unchecked Sendable {
         }
     }
 
-    public func saveCompletePlan(date: Date, tasks: [PlanTask], profile: DayProfileKind) throws {
+    public func saveCompletePlan(date: Date, tasks: [PlanTask], profile: DayProfileKind, initializeOnlyPlanned: Bool = false) throws {
         try transaction {
             let existingIDs = Set(try taskIDs(on: date))
             let incomingIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
@@ -574,7 +580,8 @@ public final class RefocusStore: @unchecked Sendable {
             var initial = try snapshotMap(date: date, column: "initial_snapshots")
             var initialTimes = try initialSnapshotTimes(date: date)
             let savedAt = Date()
-            for segment in PlanningSegment.preplannedCases where initial[segment.rawValue] == nil {
+            for segment in PlanningSegment.preplannedCases where initial[segment.rawValue] == nil
+                && (!initializeOnlyPlanned || tasks.contains { !$0.isComplete && $0.planningCycles(in: segment) > 0 }) {
                 initial[segment.rawValue] = tasks.filter {
                     segment.contains($0) || $0.planningCycles(in: segment) > 0
                 }
@@ -593,7 +600,7 @@ public final class RefocusStore: @unchecked Sendable {
                   updated_hlc=excluded.updated_hlc
                 """,
                 [.text(dayKey(date)), .text(profile.rawValue),
-                 .text(PlanningSegment.preplannedCases.map(\.rawValue).joined(separator: ",")),
+                 .text(PlanningSegment.allCases.filter { initial[$0.rawValue] != nil }.map(\.rawValue).joined(separator: ",")),
                  .blob(try encoder.encode(initial)), .blob(try encoder.encode(modified)),
                  .blob(try encoder.encode(initialTimes)), .text(nextHLC())]
             )

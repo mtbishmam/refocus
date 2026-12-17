@@ -39,17 +39,13 @@ in [docs/mcp.md](docs/mcp.md).
 
 ## Planning capacity
 
-Morning (06:00–12:00) and Afternoon (12:00–18:00) each contain 12 physical
-half-hour cycles. A scheduled one-hour Rest task occupies two of those slots,
-so the normal gate requires 10 work cycles. Rest remains editable for each
-date: deleting it releases its slots and immediately raises that block's
-required plan to 12. The protected Rest windows are 05:00–06:00, 11:00–12:00,
-17:00–18:00, and 23:00–00:00 in Asia/Dhaka; the early and last windows are
-outside the planning quota.
-Evening is saved first for 18:00–21:30 (up to seven
-cycles). At 21:30 the no-plan blocker deliberately returns for a separate
-21:30–23:00 Late Night save (up to three cycles). The planning quota ends at
-23:00, while work and task scheduling remain available through midnight.
+Today, Tomorrow, and Agenda start without default tasks or reserved hours.
+With **Enable No Plan Block** on, save at least one unfinished scheduled work
+task in the active block: Morning (06:00–12:00), Afternoon (12:00–18:00),
+Evening (18:00–21:30), or Late Night (21:30–23:00), in Asia/Dhaka. Untimed
+tasks and Rest alone do not unlock work. The regular five-minute screen break
+does not depend on this setting. Existing user tasks and historical snapshots
+are preserved when legacy defaults are retired.
 
 ## Native AI assistant
 
@@ -87,13 +83,12 @@ document stored in ReFocus SQLite and shown in Settings. The assistant does not
 read Ikigai or other vault files; current tasks and time come from a compact,
 fresh SQLite context. Per-prompt and day-total token use is shown in chat. Native
 AI writes are planner-validated and reported successful only after durable
-read-back verification. The assistant preserves the four protected Rest
-windows by default, interprets "break" as Rest, moves current/future overlapping work after
-Rest, matches close task names before creating duplicates, and allocates
-untimed tasks after the last explicitly timed task in a partial plan. An
-explicit current-prompt override/overrule/bypass instruction may place work in
-Rest while keeping the Rest row visible; the override is reported and never
-a smooth 50/50 AI-left/work-right split without hiding the selected tab;
+read-back verification. The assistant respects Rest you actually scheduled,
+matches close task names before creating duplicates, and allocates untimed
+tasks after the last explicitly timed task in a partial plan. It does not
+assume recurring Rest hours.
+
+The AI uses a 50/50 split without hiding the selected tab;
 the split can be closed independently and its conversation remains in the AI
 tab. Response text supports mouse selection across the entire multi-paragraph
 message.
@@ -124,10 +119,13 @@ On each Mac where you want targeted entertainment limits, go to
 From 2 to 8 a.m. Dhaka time it closes restricted active tabs, Stremio and
 Discord, including when reopened. Check **Startup → Launch ReFocus when I log in**
 and confirm the login item in macOS if prompted. Allow Automation for the browser you want
-ReFocus to enforce limits in. Enable **Website limits** separately if you
-want the five-minute Shorts/social budget per Dhaka clock hour. Click the ReFocus
-menu-bar icon to check the timers. Preferences and entertainment sessions
-are local to each Mac.
+ReFocus to enforce limits in. Under the single **ReFocus Plus** switch, hourly
+tracking defaults to five minutes per Dhaka clock hour. Entertainment sites ask
+before starting a session; choosing the hourly limit or letting the prompt
+expire uses the same hourly budget and extensions. The entertainment and hourly
+site lists remain editable. **Closed Tab History** groups repeat closures and
+offers search, site filters, and page controls. Click the menu-bar icon for the
+timers. Preferences and entertainment sessions stay on this Mac.
 
 ## Build and verify
 

@@ -13,7 +13,7 @@ public struct BrowserLimitSettings: Codable, Equatable, Sendable {
     public init(
         enabled: Bool = false,
         minutesPerHour: Int = 5,
-        trackedDomains: [String] = ["facebook.com", "instagram.com", "youtube.com/shorts"]
+        trackedDomains: [String] = ["facebook.com", "instagram.com"] + BrowserLimitSettings.youtubeRules
     ) {
         self.enabled = enabled
         self.minutesPerHour = min(60, max(1, minutesPerHour))
@@ -21,6 +21,17 @@ public struct BrowserLimitSettings: Codable, Equatable, Sendable {
     }
 
     public static let `default` = BrowserLimitSettings()
+    public static let youtubeRules = ["youtube.com", "youtu.be", "youtube-nocookie.com"]
+
+    public static func isYouTubeRule(_ rule: String) -> Bool {
+        let host = rule.prefix { $0 != "/" }
+        return youtubeRules.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    public var includingAllYouTube: Self {
+        Self(enabled: enabled, minutesPerHour: minutesPerHour,
+             trackedDomains: trackedDomains.filter { !Self.isYouTubeRule($0) } + Self.youtubeRules)
+    }
 
     public var limitSeconds: Int { minutesPerHour * 60 }
 

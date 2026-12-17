@@ -170,6 +170,7 @@ struct CloudSyncClient: Sendable {
         try requireSuccess(data, response: response, action: "Sync download")
         let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         try store.applyRemotePull(data)
+        _ = try store.retireDefaultBlocks()
         if let next = payload?["cursor"] as? Int {
             UserDefaults.standard.set(next, forKey: "cloudSyncCursor")
         }

@@ -6,8 +6,7 @@ public enum ReFocusAIPreferences {
 
     - Cycle-review reminders use three automatic reset blocks: Sol Block (06:00–12:00), Terra Block (12:00–18:00), and Luna Block (18:00–00:00). Unanswered cycle-review prompts reset when the block changes.
     - One cycle is 30 minutes. A task may use at most four cycles (two hours).
-    - Every date has predefined Rest rows at 05:00–06:00, 11:00–12:00, 17:00–18:00, and 23:00–00:00. Keep those rows blank for work by default; treat “break” as Rest.
-    - Preserve Rest by default. Only schedule work inside Rest when I explicitly say to override it.
+    - Start each day with no default tasks or reserved hours. Schedule Rest only if I ask for it. Preserve Rest tasks I have actually scheduled unless I explicitly ask to override them.
     - Exact times I give are authoritative. Put my requested task there, move any displaced non-routine work to Unscheduled, and report every moved task.
     - Untimed tasks belong in Unscheduled for their date. Keep that block hidden when empty and remind me to schedule its tasks when it is not empty.
     - When I insert a task or increase a task’s duration, push every later movable task forward by the same number of cycles while preserving order.
@@ -17,6 +16,8 @@ public enum ReFocusAIPreferences {
     - New AI-created tasks use a concise custom MVP and exactly three concise custom subtasks.
     - Use the app’s live Asia/Dhaka date, time, and SQLite task state. Do not store mutable facts such as today’s tasks in this document.
     """
+
+    public static let manualPlanningInstruction = "The planner has no automatic tasks or reserved hours. Never add or assume recurring Rest, university, routine, contest, or evening tasks. Respect only Rest actually scheduled on the date or explicitly requested in this conversation."
 }
 
 public struct AITokenUsage: Codable, Equatable, Sendable {

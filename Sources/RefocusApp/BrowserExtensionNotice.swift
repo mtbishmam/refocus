@@ -1,5 +1,6 @@
 import AppKit
 import OSLog
+import RefocusCore
 import SwiftUI
 
 /// A mouse-clickable panel that doesn't activate ReFocus or switch Spaces.
@@ -14,7 +15,7 @@ final class BrowserExtensionNotice {
         guard let deadline, deadline > Date() else { dismiss(); return }
         guard self.deadline != deadline else { return }
         dismiss()
-        guard let screen = frontmostWindowScreen() else { return }
+        guard let screen = Self.frontmostWindowScreen() else { return }
         let bounds = screen.visibleFrame
         let width = min(460, bounds.width - 28)
         let height: CGFloat = 176
@@ -53,7 +54,7 @@ final class BrowserExtensionNotice {
         }
     }
 
-    private func frontmostWindowScreen() -> NSScreen? {
+    fileprivate static func frontmostWindowScreen() -> NSScreen? {
         let screens = NSScreen.screens
         // Use window ownership/bounds only. The pointer can be sitting on
         // another monitor while the user is watching a full-screen browser.
@@ -82,6 +83,82 @@ final class BrowserExtensionNotice {
     }
 }
 
+/// Keep the browser/app frontmost so consent can be checked against the same target.
+@MainActor
+final class EntertainmentChoiceNotice {
+    private var panel: NSPanel?
+    private var offerID: UUID?
+
+    func update(_ offer: RefocusPlusPolicy.EntertainmentOffer?, answer: @escaping @MainActor (UUID, Bool) -> Void) {
+        guard let offer, offer.deadline > Date() else { dismiss(); return }
+        guard offerID != offer.id else { return }
+        dismiss()
+        guard let screen = BrowserExtensionNotice.frontmostWindowScreen() else { return }
+        let bounds = screen.visibleFrame
+        let width = min(480, bounds.width - 28)
+        let height: CGFloat = 192
+        let rect = NSRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+        let window = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false, screen: screen)
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        window.isFloatingPanel = true
+        window.becomesKeyOnlyIfNeeded = true
+        window.hidesOnDeactivate = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
+        window.contentView = ExtensionNoticeHostingView(rootView: EntertainmentChoiceContent(offer: offer) { [weak self] start in
+            guard Date() < offer.deadline else { self?.dismiss(); return }
+            // Keep the receipt so another publish of this offer doesn't reopen it.
+            self?.panel?.orderOut(nil)
+            self?.panel = nil
+            answer(offer.id, start)
+        })
+        panel = window
+        offerID = offer.id
+        window.orderFrontRegardless()
+    }
+
+    func dismiss() {
+        panel?.orderOut(nil)
+        panel = nil
+        offerID = nil
+    }
+}
+
+private struct EntertainmentChoiceContent: View {
+    let offer: RefocusPlusPolicy.EntertainmentOffer
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Start entertainment?", systemImage: "play.rectangle")
+                .font(.title2.bold()).foregroundStyle(.orange)
+            Text(offer.supportsHourly
+                 ? "Start the six-hour session for \(offer.site), or use your hourly website limit."
+                 : "Start the six-hour entertainment session for Stremio?")
+                .foregroundStyle(.secondary)
+            HStack {
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    Text("\(max(0, Int(ceil(offer.deadline.timeIntervalSince(timeline.date)))))s")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(offer.supportsHourly ? "Use Hourly Limit" : "Not Now") { answer(false) }
+                    .buttonStyle(.bordered)
+                Button("Start Entertainment") { answer(true) }
+                    .buttonStyle(.borderedProminent).tint(.orange)
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .preferredColorScheme(.dark)
+        .background(Color(red: 0.105, green: 0.11, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.orange, lineWidth: 2))
+    }
+}
+
 private final class ExtensionNoticeHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -92,7 +169,7 @@ private struct BrowserExtensionNoticeContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Social time is up", systemImage: "exclamationmark.circle.fill")
+            Label("Website time is up", systemImage: "exclamationmark.circle.fill")
                 .font(.title2.bold())
                 .foregroundStyle(.orange)
             Text("Use an extension to keep this tab open.")

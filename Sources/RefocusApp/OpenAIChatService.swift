@@ -15,11 +15,12 @@ struct AIChatMessage: Identifiable, Sendable {
     var toolActivity: [String]
     var tokenUsage: AITokenUsage
     var isStreaming: Bool
+    let isLocalReminder: Bool
 
     init(
         id: UUID = UUID(), role: AIChatRole, text: String,
         reasoningSummary: String = "", toolActivity: [String] = [],
-        tokenUsage: AITokenUsage = .zero, isStreaming: Bool = false
+        tokenUsage: AITokenUsage = .zero, isStreaming: Bool = false, isLocalReminder: Bool = false
     ) {
         self.id = id
         self.role = role
@@ -28,6 +29,7 @@ struct AIChatMessage: Identifiable, Sendable {
         self.toolActivity = toolActivity
         self.tokenUsage = tokenUsage
         self.isStreaming = isStreaming
+        self.isLocalReminder = isLocalReminder
     }
 }
 
@@ -384,6 +386,7 @@ actor OpenAIResponsesClient {
 
         var responseID = ""
         var calls: [String: ToolCall] = [:]
+        var callOrder = AIResponseToolOrder()
         for try await line in bytes.lines {
             guard line.hasPrefix("data: ") else { continue }
             let raw = String(line.dropFirst(6))
@@ -419,6 +422,7 @@ actor OpenAIResponsesClient {
                       let name = item["name"] as? String
                 else { continue }
                 calls[itemID] = ToolCall(itemID: itemID, callID: callID, name: name, arguments: "")
+                callOrder.record(id: itemID, outputIndex: event["output_index"] as? Int)
             case "response.function_call_arguments.delta":
                 guard let itemID = event["item_id"] as? String,
                       let delta = event["delta"] as? String,
@@ -435,7 +439,7 @@ actor OpenAIResponsesClient {
             }
         }
         guard !responseID.isEmpty else { throw OpenAIChatError.invalidResponse }
-        return (responseID, calls.values.sorted { $0.itemID < $1.itemID })
+        return (responseID, callOrder.orderedIDs.compactMap { calls[$0] })
     }
 
     private static func apiMessage(from body: String) -> String? {
@@ -541,14 +545,14 @@ actor OpenAIResponsesClient {
     }
 
     private static let toolContinuationInstructions = """
-    Continue the same ReFocus request using verified tool outputs as current truth. Exact user-supplied times are authoritative: write those times and let the tool move collisions to Unscheduled. An explicit override/overwrite may replace Rest. Call tools as needed. Keep the final answer brief and report writes only when ok=true and verified=true; the app adds the authoritative displaced/Unscheduled summary.
+    Continue the same ReFocus request using verified tool outputs as current truth. For a list requested starting at one time, call create_task in list order; the app assigns each next slot from the previous verified end. Do not invent times or placeholder titles. Exact per-task user times are authoritative. An explicit override/overwrite may replace Rest. Keep the final answer brief and report writes only when ok=true and verified=true; the app adds the authoritative displaced/Unscheduled summary.
     """
 
     private static let tools: [[String: Any]] = [
         function("get_refocus_context", "Read full context for another date or fetch Agenda and Daily fields absent from the compact request context.", [
             "date": string("Date in YYYY-MM-DD. Defaults to today in Asia/Dhaka."),
         ], required: []),
-        function("create_task", "Create a task according to the internal How I Work document. Supply one terse custom MVP and exactly three terse title-specific subtasks.", [
+        function("create_task", "Create a task according to How I Work. For a list with one starting time, call in list order; the app assigns consecutive slots. Supply a real title, one terse MVP and three terse subtasks.", [
             "date": string("Scheduled date in YYYY-MM-DD."),
             "title": string("Concrete task title."),
             "description": string("Optional notes or instructions."),

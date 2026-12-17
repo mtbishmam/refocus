@@ -85,56 +85,11 @@ note prevents cross-app context from being lost.
 
 ## Four planning gates
 
-The day is independently planned and snapshotted in four super-blocks:
+Today, Tomorrow, and Agenda start empty. Do not generate fixed or routine tasks or reserve time implicitly. Retire system-tagged defaults from Today onward using tombstones; preserve user tasks, historical rows, and immutable snapshots.
 
-| Block | Window | Required cycles |
-|---|---:|---:|
-| Morning | 06:00–12:00 | `min(12, usable half-hour cycles remaining in this block)` |
-| Afternoon | 12:00–18:00 | `min(12, usable half-hour cycles remaining in this block)` |
-| Evening | 18:00–21:30 | `min(7, usable half-hour cycles remaining in this block)` |
-| Late Night | 21:30–23:00 | `min(3, usable half-hour cycles remaining in this block)` |
+The No Plan Block defaults on. It requires one valid, unfinished scheduled work task with time remaining in the active block, then an explicit save. Untimed tasks, completed tasks, and Rest do not unlock it. Today’s Add Task schedules in the active block during planning hours. The planning overlay offers a one-minute pause for quick checks, ending early if a periodic screen break starts; it does not arm work or save the plan. Do not offer longer unplanned-work releases. Command-Q and the independent five-minute periodic screen break stay available.
 
-- The normal 11:00–12:00 and 17:00–18:00 Rest tasks consume two physical
-  cycles each, leaving the usual Morning/Afternoon requirement at 10. The
-  05:00–06:00 and 23:00–00:00 windows are protected guard periods outside the
-  planning quota. Because Rest is editable per date, deleting one
-  immediately releases its two physical slots and raises that block's required
-  plan to 12 cycles where applicable.
-
-- Floor the current time to its active wall-clock cycle. At 07:13 the current
-  cycle begins at 07:00.
-- Count the physical half-hour cycles that each task overlaps inside the active
-  block. A task that crosses a block boundary contributes its in-block cycles
-  to each relevant gate; it does not make the earlier gate appear incomplete.
-  The predefined five-hour Mashup follows the same overlap rule.
-  The fixed evening tasks count only toward the Evening gate.
-- The first successful save in each block creates its immutable Initial
-  snapshot. Later saves refresh that block's Modified snapshot. A save also
-  refreshes Modified snapshots for earlier initialized blocks so end-of-day
-  state is accurate.
-- Red errors block saving. Yellow routine-exception warnings may be explicitly
-  accepted for that date. Sort tasks by start time before validating; any
-  unapproved collision remains red.
-- When the Settings toggle `Enable No Plan Block` is on (the default), planning
-  is a hard gate; when off, unsaved plans do not block work. Command-Q must
-  always remain available either way. The separate five-minute screen-break
-  blocker stays active regardless of this setting.
-- During a screen break, expanding a task exposes only its editable name, MVP,
-  Description, and exactly three editable subtask slots. The current task is
-  always expanded. Those execution-field edits autosave through Today and
-  refresh the active Modified snapshot without rewriting its Initial snapshot.
-- Morning and Afternoon still require an explicit save even when their
-  predefined defaults are accepted unchanged. Diff may show an unsaved block's
-  predefined routine as a labelled default Initial baseline, but that fallback
-  has no capture timestamp, does not initialize the planning gate, and does not
-  unlock work. If the user edits before the first save, that edited plan becomes
-  the immutable Initial snapshot.
-- Tomorrow and an all-day predefined-plan confirmation initialize Morning,
-  Afternoon, and Evening only. Late Night is deliberately excluded so the
-  enabled no-plan blocker returns at 21:30 and requires an explicit
-  21:30–23:00 save.
-  The planning gate ends at 23:00; tasks may still be recorded through the date
-  boundary without another planning-cycle quota.
+The four Asia/Dhaka windows are Morning 06:00–12:00, Afternoon 12:00–18:00, Evening 18:00–21:30, and Late Night 21:30–23:00. Initial captures the first save; Modified reflects later edits. Diff does not fabricate an unsaved baseline. Tomorrow initializes only Morning, Afternoon, and Evening blocks that contain scheduled work; Late Night still needs a same-day save. Tasks can run through midnight. On screen breaks the current task stays expanded with editable name, MVP, Description, and three subtask slots.
 
 ## Task rules
 
@@ -168,9 +123,6 @@ The day is independently planned and snapshotted in four super-blocks:
   guards should be supplied when practical. Deletion writes the same durable
   tombstone and sync change used by native/web UI deletion; an explicitly
   targeted predefined or fixed evening block remains deleted for that date.
-- Ikigai-derived University, Rest, Morning Routine, and Return Home blocks are
-  predefined synchronized routine blocks. They are deliberately editable and
-  removable for a date; a deletion is durable and must not silently reappear.
 - User-planned tasks and focused work may continue after 21:30 through the
   midnight boundary. Work after midnight belongs to the next dated plan. The
   five-minute periodic screen-break blocker runs around the clock whenever
@@ -186,28 +138,13 @@ The day is independently planned and snapshotted in four super-blocks:
   activatable: clicking anywhere on one selects ReFocus, and the first-answer
   field receives keyboard focus. Never disable app switching; Command-Q and
   macOS Force Quit remain recovery paths while blockers are visible. The
-  Settings toggle `Enable No Plan Block` defaults on and controls only the
-  unsaved-plan overlay; disabling it leaves the periodic five-minute
-  screen-break blocker active. Scheduled
-  one-hour Rest blockers and the enabled no-plan blocker each offer 1-, 5-, and
-  10-minute temporary releases before relocking. A release yields to the next
-  periodic screen break if it would overlap it. The no-plan blocker also
-  allows at most two durable, uninterrupted 25-minute work releases in each
-  wall-clock six-hour block (00:00–06:00, 06:00–12:00, 12:00–18:00, and
-  18:00–24:00), then relocks automatically at the end of each release.
-- Every day starts with these fixed evening defaults, each explicitly deletable
-  for that date:
-  - 20:00–20:30 — `Day Analysis and Streaks (CF & Git)`.
-  - 20:30–21:00 — `Plan Tomorrow + Miscel Tasks`, extendable to 21:30.
-  - 21:00–21:30 — `ReVision`, with ReSolve, ReSync, and Routes, Goals and
-    Milestones.
-- Only the 21:00–21:30 overlap between Plan Tomorrow and ReVision is permitted.
+  No Plan Block is separate from the periodic break. Historical records may still contain former default tasks.
 
 ## Browser time limits
 
-- Website limits are opt-in and default off. The Settings control defaults to
-  five minutes per Dhaka clock hour for Facebook and Instagram combined,
-  plus YouTube Shorts; tracked host/path rules and the allowed minutes are
+- Hourly website limits are part of the opt-in ReFocus Plus master switch. They default to
+  five minutes per Dhaka clock hour shared by Facebook, Instagram, and all
+  YouTube. Existing Shorts-only settings migrate once; tracked rules and minutes are
   editable. A host-only rule tracks the whole site, while a path rule such as
   `youtube.com/shorts` tracks that path and its descendants only.
 - Track only the frontmost tab while Google Chrome, Brave, or Safari is the
@@ -221,12 +158,12 @@ The day is independently planned and snapshotted in four super-blocks:
   countdown advances only while a tracked site is the active tab.
 - Usage intervals and closed-tab history are local SQLite data, never cloud
   outbox mutations. Store only host and timestamps during tracking; persist the
-  full URL/title only for tabs closed at the limit, retain at most 100 recent
-  links, and provide a way to reopen them.
+  full URL/title only for tabs closed by enforcement. Keep at most 100 recent
+  closures, group duplicates without deleting history, and show a collapsed,
+  searchable, paginated history with a site filter and reopen action.
 - The menu-bar panel shows remaining Website Limits budget and the time until
-  the next hour when the budget is exhausted. This display
-  is independent of ReFocus Plus.
-- The menu-bar panel and Website Limits settings offer up to three manual
+  the next hour when the budget is exhausted.
+- The menu-bar panel and ReFocus Plus settings offer up to three manual
   five-minute extensions in a Dhaka clock hour. All grants expire at the
   next hour and are saved in local SQLite. Extensions affect only
   Website Limits, not Plus curfew, entertainment limits, or Plus AI.
@@ -247,15 +184,20 @@ The day is independently planned and snapshotted in four super-blocks:
   blocks unrelated work apps, prevents quitting, or changes macOS Screen Time.
   Regular screen breaks and planning/Rest rules are independent. Enabling Plus
   requests Launch at Login if not already registered; the OS and user can disable it.
-- The first matching active browser tab or frontmost Stremio starts one durable
-  six-hour wall-clock session, limited by the next curfew. After it ends, matching
+- A matching active tab or frontmost Stremio asks first; only explicit consent
+  for the still-active target starts a durable six-hour session, limited by
+  the next curfew. Declining or timing out routes a site into the shared hourly
+  allowance for the rest of the clock hour, even if absent from the hourly list.
+  Stremio has no hourly tab meter. Confirmed entertainment tabs do not also
+  use hourly time. Previously auto-started timestamps do not carry over.
+  Migrate hourly-only Macs without enabling entertainment, curfew, or Plus AI.
+  After a confirmed session ends, matching
   active tabs are closed and saved, and Stremio is quit, until 08:00. Browser
   control remains active-tab-only, with explicit opt-in and macOS Automation.
   Session and preferences remain local and do not sync. The compact bundled
   site list covers MangaFire, Re:Anime, AniKoto, AnimePahe, AnimeKai.be, and all
-  YouTube URLs; Stremio starts the timer, but Discord is curfew-only. Settings
-  displays the effective site rules and app identifiers and accepts user
-  additions. The list is static and does not crawl the web.
+  YouTube URLs; Stremio asks, but Discord is curfew-only. Settings
+  displays app identifiers and lets the user edit or clear the entire site list, including removing YouTube. This is independent of Website Limits and Plus AI.
 - The unprivileged, one-shot bundled Plus enforcer accepts only fixed app
   allowlists for the two restriction phases and stops at the 08:00 reset.
   It does not interact with Workspace, use administrator access or install
@@ -299,19 +241,9 @@ The day is independently planned and snapshotted in four super-blocks:
   three custom, very terse subtasks, using nearby saved tasks as style context.
   AI quick tasks may replace only overlapping predefined routine blocks. They
   must never silently remove fixed evening or existing user tasks.
-- AI must preserve Rest by default at 05:00–06:00, 11:00–12:00, 17:00–18:00,
-  and 23:00–00:00. A task named "break" is interpreted as Rest. Work that
-  overlaps a current or future Rest window is moved after it and reported;
-  completed intervals are historical evidence and never keep a later plan
-  blocked. Only an explicit current-prompt instruction to override, overwrite,
-  overrule, bypass, ignore, or force through Rest or a protected window may
-  replace that date's Rest row, and the overwrite is reported. Do not infer an
-  override and never silently cross midnight.
+- AI must not assume recurring Rest or any other defaults. It respects explicitly scheduled Rest and only overrides it when instructed. Never silently cross midnight.
 - Exact task times supplied by the user are authoritative. The requested work
-  keeps that slot; every overlapping task except Rest is retained without a
-  time in the dated `Unscheduled` section, the overlapping Rest row is
-  overwritten for that date, and every displacement is reported. `Unscheduled`
-  is hidden when empty. After every AI prompt, the app deterministically lists
+  keeps that slot and displaced ordinary tasks are retained in the dated `Unscheduled` section. Report each displacement. `Unscheduled` is hidden when empty. After every AI prompt, the app deterministically lists
   all non-empty dated Unscheduled tasks and asks the user to assign times.
   Untimed Agenda tasks appear in that date's Today view under `Unscheduled`.
   Similar task names are matched to existing tasks before a new record is
@@ -341,11 +273,13 @@ The day is independently planned and snapshotted in four super-blocks:
   sequentially for additional `then` clauses. `cyc` and `cycle` are synonyms.
 - Increasing a task duration or inserting a task before, between, or after
   another task pushes later movable work forward by the added cycles while
-  preserving fixed routine/Rest windows and task order.
+  preserving actually scheduled anchor tasks and task order.
 - The native AI navigation tab is named `Reminders`. Reminder definitions and
   daily occurrences are SQLite-backed and use half-hour start times. Any due,
   unanswered reminder is repeated in the chat panel during every screen break
-  until answered for that date. The default Weight reminder and Hair Spray 1
+  until answered for that date. Reply via the reminder card, not the general
+  AI composer. Pending reminders never intercept chat; local reminder messages
+  stay out of the general AI history sent to OpenAI. The default Weight reminder and Hair Spray 1
   run at 05:30; Hair Spray 2 runs at 17:30. Weight answers write the verified
   Daily Weight field and may offer an optional 75 kg goal/trend analysis. Hair
   reminders write their
@@ -365,25 +299,7 @@ Codex planning work against the user's vault, reread `ego/ikigai.md` and
 calculate the actual weekday in `Asia/Dhaka`; that file remains the authority
 for those external planning workflows.
 
-Current recurring profiles:
-
-- Monday/Wednesday: Standard Routine, including the suggested 06:00–11:00
-  contest.
-- Saturday/Thursday: omit the contest, ordinary work 06:00–08:00, protect
-  University 08:00–14:00, then ordinary blocks.
-- Sunday/Tuesday: keep the 06:00–11:00 contest, enforce Rest 11:00–12:00,
-  protect University/transition until 17:00, enforce Rest 17:00–18:00, then
-  resume the evening routine.
-- Every profile preserves the 23:00–00:00 Rest window; it is outside the
-  planning quota but remains a screen guard.
-- Friday: omit the normal contest and use the 09:00–13:00 SSC contest.
-
-Precedence: explicit dated instruction, live Special Event, recurring
-University Hours, Standard Routine. If live exceptions conflict without a
-precedence rule, ask. University/special-event protection is a yellow,
-date-overridable warning that must name its exact window and reason. Rest,
-collision, malformed-task, duration, and cutoff failures are red. University
-protection remains a named yellow warning that can be accepted for the date.
+The native planner does not apply recurring profiles or reserve time. Treat vault routines as context for explicit external planning, not tasks already in ReFocus. Dated user instructions take precedence.
 
 ## Codex commands
 

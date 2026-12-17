@@ -44,10 +44,10 @@ private struct MenuRestrictionTimers: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let now = timeline.date
             VStack(alignment: .leading, spacing: 6) {
-                if model.refocusPlusEnabled {
+                if model.refocusPlusEnabled && model.plusEntertainmentEnabled {
                     switch RefocusPlusPolicy.phase(at: now, startedAt: model.entertainmentStartedAt) {
                     case .ready:
-                        row("Entertainment", "Ready · 6 hours")
+                        row("Entertainment", "Ready · asks first")
                     case .entertainment(let end):
                         row("Entertainment left", duration(until: end, now: now, hours: true))
                     case .finished(let until):
@@ -64,7 +64,7 @@ private struct MenuRestrictionTimers: View {
                         sampledAt: model.browserLimitSampledAt, now: now
                     )
                     HStack(spacing: 6) {
-                        Text("Shorts / social left").foregroundStyle(.secondary)
+                        Text("Website Limits left").foregroundStyle(.secondary)
                         Spacer()
                         BrowserExtensionButton("+5m")
                             .buttonStyle(.bordered)
@@ -76,7 +76,7 @@ private struct MenuRestrictionTimers: View {
                         Text(issue).foregroundStyle(.orange)
                     }
                 } else {
-                    row("Shorts / social", "Off")
+                    row("Website Limits", "Off")
                     row("Cooldown", "—")
                 }
             }
@@ -279,32 +279,70 @@ private struct RemindersView: View {
 
             VStack(spacing: 0) {
                 if let active = model.activeReminder {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "bell.badge.fill").foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(active.reminder.title).font(.headline)
-                            Text(model.reminderQuestion(for: active)).font(.subheadline)
-                        }
-                        Spacer()
-                        Text(ReminderEditorRow.timeText(active.dueMinute))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                    ReminderReplyCard(occurrence: active).id(active.id)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
-                    .background(Color.orange.opacity(0.09))
                     Divider()
                 }
                 AIChatView()
                 if model.weightAnalysisOffered {
-                    Button("Analyze weight against 75 kg goal") {
-                        model.requestWeightAnalysis()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.bottom, 10)
+                    WeightAnalysisActions().padding(.bottom, 10)
                 }
             }
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct ReminderReplyCard: View {
+    @EnvironmentObject private var model: AppModel
+    let occurrence: ReminderOccurrence
+    @State private var reply = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(occurrence.reminder.title, systemImage: "bell.badge.fill").font(.headline)
+                Spacer()
+                Text(ReminderEditorRow.timeText(occurrence.dueMinute))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Text(model.reminderQuestion(for: occurrence)).font(.subheadline)
+            HStack {
+                if model.reminderExpectsYesNo(occurrence) {
+                    Button("Yes") { model.answerReminder("Yes", occurrenceID: occurrence.id) }
+                    Button("No") { model.answerReminder("No", occurrenceID: occurrence.id) }
+                } else {
+                    TextField(occurrence.reminder.kind == .weight ? "Weight in kg" : "Reply to reminder", text: $reply)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(submit)
+                    Button("Save Reply", action: submit)
+                        .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if model.reminderIsSaving { ProgressView().controlSize(.small) }
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.reminderIsSaving)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func submit() {
+        model.answerReminder(reply, occurrenceID: occurrence.id)
+    }
+}
+
+private struct WeightAnalysisActions: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        HStack {
+            Button("Analyze weight against 75 kg goal") { model.requestWeightAnalysis() }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.aiIsResponding)
+            Button("Not Now") { model.dismissWeightAnalysis() }
         }
     }
 }
@@ -411,7 +449,7 @@ private struct AIChatView: View {
                             Text(model.selectedDashboardTab == .reminders ? "Reminders + ReFocus AI" : "Plan with ReFocus AI")
                                 .font(.title.bold())
                             Text(model.selectedDashboardTab == .reminders
-                                 ? "Answer due reminders here, or ask ReFocus AI to update your plan and Daily data."
+                                 ? "Reply to a reminder above, or use the chat box to ask ReFocus AI about your plan or Daily data."
                                  : "Create, move, edit, or delete tasks and update present or historical Daily metrics.")
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -1261,9 +1299,7 @@ struct PlanEditorView: View {
                         headerTag(profileName, color: .secondary)
                         headerTag(model.activeScheduleBlockTitle, color: .blue)
                         headerTag(
-                            model.requiredCycleMinimum == 0
-                                ? "No work cycles available"
-                                : "\(model.plannedCycles) / \(model.requiredCycleMinimum) cycles",
+                            "\(model.plannedCycles) planned cycles",
                             color: model.isPlanCommitted ? .green : .orange
                         )
                     }
@@ -1286,7 +1322,7 @@ struct PlanEditorView: View {
                     if model.planMessage == "Today is planned." {
                         Button("Cancel") { model.cancelEditingPlan() }
                     }
-                    Button("Add Task") { model.addTask() }
+                    Button("Add Task") { model.addTaskToToday() }
                     if !model.taskTemplates.isEmpty {
                         Menu("Use Template") {
                             ForEach(model.taskTemplates) { template in
@@ -1312,7 +1348,7 @@ struct PlanEditorView: View {
                 ContentUnavailableView(
                     "Today has not been planned",
                     systemImage: "calendar.badge.exclamationmark",
-                    description: Text("Complete and save a valid \(model.requiredCycleMinimum)-cycle Today plan to unlock work.")
+                    description: Text("Schedule a task in this block and save Today to unlock work.")
                 )
             } else if model.isEditingPlan || !model.isPlanCommitted {
                 let visibleTasks = model.tasks.filter {
@@ -1430,12 +1466,7 @@ struct PlanEditorView: View {
     }
 
     private var profileName: String {
-        switch model.dayProfile.kind {
-        case .standard: "Standard Routine"
-        case .universityEarly: "Saturday/Thursday Flexible"
-        case .universityLate: "Sunday/Tuesday University"
-        case .fridaySSC: "Friday SSC"
-        }
+        "Manual Plan"
     }
 
     private func headerTag(_ text: String, color: Color) -> some View {
@@ -3094,7 +3125,7 @@ struct SettingsView: View {
             }
             Section("Blockers") {
                 Toggle("Enable No Plan Block", isOn: $model.noPlanBlockEnabled)
-                Text("When enabled, ReFocus blocks work until the active plan is saved. The regular five-minute screen break stays enabled either way.")
+                Text("From 06:00 to 23:00 Dhaka time, save at least one scheduled work task in the active planning block to unlock work. The regular five-minute screen break stays enabled either way.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3103,28 +3134,41 @@ struct SettingsView: View {
                     get: { model.refocusPlusEnabled },
                     set: { model.setRefocusPlusEnabled($0) }
                 ))
+                Toggle("Offer entertainment sessions and enforce curfew", isOn: Binding(
+                    get: { model.plusEntertainmentEnabled },
+                    set: { model.setPlusEntertainmentEnabled($0) }
+                ))
+                .disabled(!model.refocusPlusEnabled)
                 Text("From \(RefocusPlusPolicy.curfewStartHour):00 to \(RefocusPlusPolicy.curfewEndHour):00 AM Dhaka time, ReFocus closes restricted tabs, Stremio, and Discord, including if reopened. Plus does not lock the screen or restrict other apps. Enabling Plus requests Launch at Login if needed.")
                     .font(.caption).foregroundStyle(.secondary)
                 if model.refocusPlusEnabled && model.canRegisterLaunchAtLogin && !model.launchAtLogin {
                     Text("Launch at Login is off or awaiting macOS approval. Enable it in Startup or System Settings → Login Items for protection after login.")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                Text("A matching active tab or Stremio starts one six-hour window, ending by \(RefocusPlusPolicy.curfewStartHour):00 AM. Once it ends, matching active tabs are closed and saved and Stremio is quit until \(RefocusPlusPolicy.curfewEndHour):00 AM. Discord is restricted only during curfew. Browser control needs macOS Automation permission.")
+                Text("When you open an entertainment site or Stremio, ReFocus asks first. Start Entertainment starts one six-hour window, ending by \(RefocusPlusPolicy.curfewStartHour):00 AM. Use Hourly Limit, or no answer, puts that site on your shared hourly budget instead. After a session expires, entertainment remains locked until \(RefocusPlusPolicy.curfewEndHour):00 AM.")
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Tracked sites", value: "\(model.entertainmentRuleCount) rules")
-                Text(model.entertainmentRuleSummary)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $entertainmentSitesDraft)
+                    .font(.body.monospaced())
+                    .frame(minHeight: 80, maxHeight: 120)
+                    .accessibilityLabel("ReFocus Plus tracked sites")
+                    .onAppear { entertainmentSitesDraft = model.entertainmentRuleSummary }
+                    .onChange(of: model.entertainmentRuleSummary) { _, rules in entertainmentSitesDraft = rules }
+                HStack {
+                    Button("Save Tracked Sites", action: saveEntertainmentSites)
+                        .disabled(entertainmentSitesDraft == model.entertainmentRuleSummary)
+                    if model.entertainmentIncludesYouTube {
+                        Button("Remove YouTube") {
+                            model.removeYouTubeFromEntertainmentRules()
+                            entertainmentSitesIssue = false
+                            entertainmentSitesDraft = model.entertainmentRuleSummary
+                        }
+                    }
+                }
+                Text("These sites offer the entertainment choice. Remove a site here to stop offering it; sites in Hourly Website Tracking still count there.")
+                    .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Entertainment app", value: "Stremio · \(RefocusPlusPolicy.stremioBundleID)")
                 LabeledContent("Curfew-only app", value: "Discord · \(RefocusPlusPolicy.discordBundleID)")
-                HStack {
-                    TextField("Additional sites or paths", text: $entertainmentSitesDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(addEntertainmentSites)
-                    Button("Add Sites", action: addEntertainmentSites)
-                        .disabled(entertainmentSitesDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
                 if entertainmentSitesIssue {
                     Text("Enter a site such as mangafire.to. Separate multiple sites with commas or spaces.")
                         .font(.caption).foregroundStyle(.orange)
@@ -3152,18 +3196,8 @@ struct SettingsView: View {
                 } else if !model.refocusPlusEnabled {
                     Text("Enable ReFocus Plus to use automatic checks.").font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            Section("Workspace") {
-                Button("Open Workspace…") { WorkspaceLauncher.open() }
-                Text("Save or restore Desktops, manage profiles, and set up automatic recovery. Workspace snapshots stay on this Mac.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Website limits") {
-                Toggle("Enable tracked-site time limit", isOn: Binding(
-                    get: { model.browserLimitSettings.enabled },
-                    set: { model.setBrowserLimitEnabled($0) }
-                ))
+                Divider()
+                Text("Hourly Website Tracking").font(.subheadline.weight(.semibold))
                 Stepper(
                     "Minutes allowed per hour: \(model.browserLimitSettings.minutesPerHour)",
                     value: $model.browserLimitSettings.minutesPerHour,
@@ -3202,7 +3236,7 @@ struct SettingsView: View {
                 }
                 if model.browserLimitSettings.enabled {
                     BrowserExtensionControl()
-                    Text("The allowance and all extensions reset at the top of each hour (Dhaka time). Each extension adds 5 minutes for the current hour. It does not override ReFocus Plus or Plus AI.")
+                    Text("The allowance and up to three +5m extensions reset each hour (Dhaka time). Extensions do not override curfew, entertainment lockout, or Plus AI.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Text(model.browserLimitStatus)
@@ -3211,37 +3245,16 @@ struct SettingsView: View {
                         || model.browserLimitStatus.localizedCaseInsensitiveContains("could not")
                         || model.browserLimitStatus.localizedCaseInsensitiveContains("allow ReFocus")
                         ? .orange : .secondary)
-                Text("ReFocus checks only the frontmost tab while Chrome, Brave, or Safari is active. The hourly budget is shared across their open profiles; background tabs do not count. Tab access requires enabling Website Limits or ReFocus Plus and allowing browser control in macOS Automation. At the limit, only the still-active matching tab is closed. Usage and the last 100 closed links stay on this Mac.")
+                Text("ReFocus checks only the frontmost tab in Chrome, Brave, or Safari. The hourly budget is shared across profiles. Browser control needs macOS Automation permission. At the limit, only the still-active matching tab is closed. Usage and the last 100 closures stay on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if !model.closedBrowserTabs.isEmpty {
-                    Divider()
-                    Text("Recently closed tabs")
-                        .font(.subheadline.weight(.semibold))
-                    ForEach(model.closedBrowserTabs) { tab in
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(tab.title.isEmpty ? tab.url : tab.title)
-                                    .lineLimit(1)
-                                    .textSelection(.enabled)
-                                Text("\(tab.browserName) · \(tab.closedAt.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if !tab.title.isEmpty {
-                                    Text(tab.url)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .textSelection(.enabled)
-                                }
-                            }
-                            Spacer(minLength: 8)
-                            Button("Open") { model.reopenClosedBrowserTab(tab) }
-                                .help("Reopening here pauses ReFocus Plus AI for this URL for 10 minutes. Other limits still apply.")
-                        }
-                        .padding(.vertical, 3)
-                    }
-                }
+                ClosedTabHistoryView(tabs: model.closedBrowserTabs, reopen: model.reopenClosedBrowserTab)
+            }
+            Section("Workspace") {
+                Button("Open Workspace…") { WorkspaceLauncher.open() }
+                Text("Save or restore Desktops, manage profiles, and set up automatic recovery. Workspace snapshots stay on this Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section("Quick Note") {
                 Text(model.quickNoteDumpPath)
@@ -3377,7 +3390,6 @@ struct SettingsView: View {
                 Text("Screen break: :25–:30 and :55–:00")
                 Text("Screen breaks stay active around the clock while ReFocus is running.")
                 Text("Scheduled Rest and an unsaved planning gate can be released for one minute at a time.")
-                Text("An unsaved planning gate also allows two uninterrupted 25-minute work blocks in each six-hour wall-clock block.")
                 Text("Timezone: Asia/Dhaka")
             }
         }
@@ -3387,9 +3399,9 @@ struct SettingsView: View {
         .padding()
     }
 
-    private func addEntertainmentSites() {
-        entertainmentSitesIssue = !model.addEntertainmentRules(entertainmentSitesDraft)
-        if !entertainmentSitesIssue { entertainmentSitesDraft = "" }
+    private func saveEntertainmentSites() {
+        entertainmentSitesIssue = !model.saveEntertainmentRules(entertainmentSitesDraft)
+        if !entertainmentSitesIssue { entertainmentSitesDraft = model.entertainmentRuleSummary }
     }
 }
 
@@ -3534,19 +3546,13 @@ private struct ScreenBreakAIChatPanel: View {
                 if model.aiIsResponding { AIShimmerStatus(text: model.aiStatus) }
             }
             if let active = model.activeReminder {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(active.reminder.title).font(.headline)
-                    Text(model.reminderQuestion(for: active)).font(.subheadline)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                ReminderReplyCard(occurrence: active).id(active.id)
             }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if model.aiMessages.isEmpty {
-                            Text("Answer due reminders here, or ask AI to update this plan and Daily metrics.")
+                            Text("Reply to reminders above, or use the chat box to ask AI to update this plan and Daily metrics.")
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -3565,6 +3571,7 @@ private struct ScreenBreakAIChatPanel: View {
                 }
                 .onAppear { proxy.scrollTo(bottomID, anchor: .bottom) }
             }
+            if model.weightAnalysisOffered { WeightAnalysisActions() }
             AIComposer()
         }
         .padding(24)
@@ -3659,20 +3666,10 @@ struct PlanningGateOverlayView: View {
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.68))
                             .monospacedDigit()
-                        Button {
-                            model.startUnplannedWorkBlock()
-                        } label: {
-                            Text(unplannedWorkButtonTitle)
+                        Button("1-minute break") {
+                            model.takeOverlayBreak(minutes: 1)
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(
-                            model.unplannedWorkBlocksRemaining == 0 ||
-                            model.isStartingUnplannedWorkBlock
-                        )
-                        OverlayBreakButtons()
-                        Text("Two 25-minute releases are available in each six-hour block.")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.58))
                     }
                     DashboardView()
                         .environmentObject(model)
@@ -3697,16 +3694,6 @@ struct PlanningGateOverlayView: View {
         }
     }
 
-    private var unplannedWorkButtonTitle: String {
-        if model.isStartingUnplannedWorkBlock {
-            return "Starting…"
-        }
-        let remaining = model.unplannedWorkBlocksRemaining
-        if remaining == 0 {
-            return "Unplanned work limit reached"
-        }
-        return "Work 25 minutes without a plan · \(remaining) left"
-    }
 }
 
 struct RestGateOverlayView: View {
@@ -3817,7 +3804,7 @@ private struct TodayPlanPanel: View {
                 }
                 if model.executionTasks.isEmpty {
                     Text("Today has not been planned.").font(.headline)
-                    Text("Work is locked. Complete and save a valid \(model.requiredCycleMinimum)-cycle Today plan first.")
+                    Text("Work is locked. Schedule a task in this block and save Today first.")
                         .foregroundStyle(.secondary)
                 } else if isEditing {
                     let unscheduledTasks = model.tasks.filter { !$0.hasScheduledTime }

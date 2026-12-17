@@ -34,6 +34,82 @@ public enum RefocusPlusPolicy {
         }
     }
 
+    public enum WebsiteMode: Equatable, Sendable {
+        case untracked, ask, entertainment, blocked
+        case hourly(String)
+    }
+
+    public static func websiteMode(
+        phase: Phase, entertainmentRule: String?, hourlyRule: String?, deferred: Bool
+    ) -> WebsiteMode {
+        guard let entertainmentRule else {
+            return hourlyRule.map(WebsiteMode.hourly) ?? .untracked
+        }
+        switch phase {
+        case .ready: return deferred ? .hourly(hourlyRule ?? entertainmentRule) : .ask
+        case .entertainment: return .entertainment
+        case .finished, .curfew: return .blocked
+        }
+    }
+
+    public struct EntertainmentOffer: Equatable, Sendable {
+        public let id: UUID
+        public let site: String
+        public let deadline: Date
+        public let supportsHourly: Bool
+    }
+
+    public struct EntertainmentPrompt: Sendable {
+        public static let decisionSeconds: TimeInterval = 15
+        public private(set) var offer: EntertainmentOffer?
+        private var key: String?
+        private var deferredKeys: Set<String> = []
+        private var hourEnd = Date.distantPast
+
+        public init() {}
+
+        public mutating func isDeferred(_ key: String, at now: Date) -> Bool {
+            updateHour(at: now)
+            if let offer, now >= offer.deadline { deferCurrent(at: now) }
+            return deferredKeys.contains(key)
+        }
+
+        public mutating func request(key: String, site: String, supportsHourly: Bool, at now: Date) {
+            updateHour(at: now)
+            guard offer == nil, !deferredKeys.contains(key) else { return }
+            self.key = key
+            offer = EntertainmentOffer(id: UUID(), site: site,
+                deadline: min(now.addingTimeInterval(Self.decisionSeconds), hourEnd),
+                supportsHourly: supportsHourly)
+        }
+
+        public mutating func respond(id: UUID, at now: Date) -> Bool {
+            guard let offer, offer.id == id, now < offer.deadline else { return false }
+            deferCurrent(at: now)
+            return true
+        }
+
+        public mutating func deferCurrent(at now: Date) {
+            updateHour(at: now)
+            if let key { deferredKeys.insert(key) }
+            clearOffer()
+        }
+
+        public mutating func clearOffer() {
+            offer = nil
+            key = nil
+        }
+
+        private mutating func updateHour(at now: Date) {
+            let end = BrowserUsagePolicy.hour(containing: now).end
+            if end != hourEnd {
+                hourEnd = end
+                deferredKeys.removeAll(keepingCapacity: true)
+                clearOffer()
+            }
+        }
+    }
+
     public static func phase(at now: Date, startedAt: Date?) -> Phase {
         let calendar = WallClock.dhakaCalendar()
         let today = calendar.startOfDay(for: now)
