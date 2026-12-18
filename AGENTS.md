@@ -207,9 +207,11 @@ The four Asia/Dhaka windows are Morning 06:00–12:00, Afternoon 12:00–18:00, 
 - The separate, default-off ReFocus Plus AI switch classifies active tabs with
   only their bounded title and sanitized URL, using the existing key. It does
   not send query strings, fragments, credentials or arbitrary path segments.
-  Re-check browser, window, tab, exact URL and title before closing a clearly
-  distracting tab; keep tabs open on uncertainty or errors. Save closed URLs
-  locally and grant a short AI exception when reopening through the saved list.
+  A clear distracting verdict starts hourly tracking unless entertainment is
+  already active. Offer a session in parallel when available; re-check the
+  browser, window, tab, exact URL and title before accepting. Productive titles
+  skip both; uncertain titles follow site rules. Configured curfew and session
+  lockout still apply.
 
 ## Workspace restoration
 

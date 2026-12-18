@@ -97,34 +97,16 @@ private enum BrowserAppleEvents {
         )
     }
 
-    static func closeActiveTab(bundleID: String, expectedURL: String, verifiedTab: ActiveBrowserTab? = nil) throws -> Bool {
+    static func closeActiveTab(bundleID: String, expectedURL: String) throws -> Bool {
         guard let browserName = supported[bundleID] else { return false }
         let expected = appleScriptString(expectedURL)
         let tabExpression = bundleID == "com.apple.Safari"
             ? "current tab of front window" : "active tab of front window"
-        let check: String
-        if let verifiedTab {
-            guard let windowID = verifiedTab.windowID, let tabID = verifiedTab.tabID,
-                  !verifiedTab.title.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return false }
-            let safari = bundleID == "com.apple.Safari"
-            let tabProperty = safari ? "index" : "id"
-            let titleProperty = safari ? "name" : "title"
-            let checkMode = safari ? "" : "if (mode of front window) is not \"normal\" then return \"changed\""
-            check = """
-            \(checkMode)
-            if (id of front window as text) is not "\(windowID)" then return "changed"
-            if (\(tabProperty) of currentTab as text) is not "\(tabID)" then return "changed"
-            if (\(titleProperty) of currentTab) is not \(appleScriptString(verifiedTab.title)) then return "changed"
-            """
-        } else {
-            check = ""
-        }
         let script = """
         tell application id "\(bundleID)"
           if (count of windows) = 0 then return "changed"
           set currentTab to \(tabExpression)
           considering case
-            \(check)
             if (URL of currentTab) is \(expected) then
               close currentTab
               return "closed"
@@ -176,6 +158,7 @@ actor BrowserLimitMonitor {
     private var entertainmentStatus: String?
     private var entertainmentPrompt = RefocusPlusPolicy.EntertainmentPrompt()
     private var offerTab: ActiveBrowserTab?
+    private var offerUsesAI = false
     private var isConfirmingEntertainment = false
     private var lastPollAt: Date?
     private var browserRetry: [String: (at: Date, message: String)] = [:]
@@ -186,10 +169,14 @@ actor BrowserLimitMonitor {
     private var visibleExtensionOffer: Date?
     private var activeBudgetDeadline: Date?
     private var aiObservation: (tab: ActiveBrowserTab, since: Date)?
-    private var aiVerdicts: [BrowserAIPage: YouTubeTitlePreview.Verdict] = [:]
+    private struct PageKey: Hashable {
+        let exactURL: String
+        let page: BrowserAIPage
+    }
+    private var aiVerdicts: [PageKey: RefocusPlusPolicy.WebsiteClassification] = [:]
     private var aiRequestInFlight = false
     private var aiNextRequestAt = Date.distantPast
-    private var aiNextCloseAt = Date.distantPast
+    private var aiRetryUntil = Date.distantPast
     private var aiReopenExceptions: [String: Date] = [:]
 
     init(
@@ -276,6 +263,7 @@ actor BrowserLimitMonitor {
     func answerEntertainmentOffer(id: UUID, start: Bool) async {
         guard entertainmentPrompt.offer?.id == id else { return }
         let expectedTab = offerTab
+        let usesAI = offerUsesAI
         guard entertainmentPrompt.respond(id: id, at: Date()) else { return }
         offerTab = nil
         guard start else { return }
@@ -284,11 +272,12 @@ actor BrowserLimitMonitor {
         defer { isConfirmingEntertainment = false }
         let allowed = await currentRestrictions()
         guard allowed.plus && allowed.entertainment else { return }
+        if usesAI, !(await canUsePlusAI()) { return }
         let front = await MainActor.run { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
         if let expectedTab {
             guard front == expectedTab.bundleID,
                   let active = try? BrowserAppleEvents.activeTab(bundleID: expectedTab.bundleID),
-                  active.sameLocation(as: expectedTab),
+                  active.sameLocation(as: expectedTab), !usesAI || active == expectedTab,
                   await MainActor.run(body: { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }) == expectedTab.bundleID else { return }
         } else {
             guard front == RefocusPlusPolicy.stremioBundleID else { return }
@@ -308,7 +297,7 @@ actor BrowserLimitMonitor {
         }
     }
 
-    func poll(frontmostBundleID: String?, plusEnabled: Bool, entertainmentEnabled: Bool,
+    func poll(frontmostBundleID: String?, plusEnabled: Bool, entertainmentEnabled: Bool, aiEnabled: Bool,
               entertainmentRules: BrowserLimitSettings) async {
         guard !isPolling, !isConfirmingEntertainment else { return }
         isPolling = true
@@ -347,29 +336,47 @@ actor BrowserLimitMonitor {
         let stremioIsActive = currentApp == RefocusPlusPolicy.stremioBundleID
         let sampledAt = Date()
         let phase = RefocusPlusPolicy.phase(at: sampledAt, startedAt: entertainmentStartedAt)
-        let candidate = entertainmentRule ?? (plusEnabled && entertainmentEnabled && stremioIsActive ? "app:stremio" : nil)
-        if phase != .ready || !plusEnabled || !entertainmentEnabled {
-            entertainmentPrompt.clearOffer()
-            offerTab = nil
+        let useAI = plusEnabled && aiEnabled
+        let hourlyRule = tab.flatMap { settings.trackedRule(for: $0.url) }
+        let configuredBlock = RefocusPlusPolicy.websiteMode(
+            phase: phase, entertainmentRule: entertainmentRule, hourlyRule: hourlyRule, deferred: false
+        ) == .blocked
+        let classification: RefocusPlusPolicy.WebsiteClassification
+        if useAI, !configuredBlock, await canUsePlusAI() {
+            classification = classifyActiveTab(tab, at: sampledAt)
         } else {
-            if entertainmentPrompt.offer != nil {
-                let stillHere = offerTab.map { previous in tab.map { $0.sameLocation(as: previous) } ?? false } ?? stremioIsActive
-                if !stillHere || candidate == nil {
-                    entertainmentPrompt.deferCurrent(at: sampledAt)
-                    offerTab = nil
-                }
-            }
-            if let candidate, !entertainmentPrompt.isDeferred(candidate, at: sampledAt),
-               entertainmentPrompt.offer == nil {
-                entertainmentPrompt.request(key: candidate, site: tab?.host ?? "Stremio",
-                                            supportsHourly: tab != nil, at: sampledAt)
-                offerTab = tab
+            aiObservation = nil
+            classification = useAI ? .unsure : .off
+        }
+        let aiKey = tab.map { "ai:\($0.url)\n\(YouTubeTitlePreview.normalizedTitle($0.title) ?? "")" }
+        let candidate = stremioIsActive ? "app:stremio" : (useAI ? aiKey : entertainmentRule)
+        let usesAI = useAI && tab != nil
+        if entertainmentPrompt.offer != nil {
+            let stillHere = offerTab.map { previous in
+                tab.map { usesAI ? $0 == previous : $0.sameLocation(as: previous) } ?? false
+            } ?? stremioIsActive
+            if !stillHere || candidate == nil || usesAI != offerUsesAI {
+                if offerUsesAI || usesAI { entertainmentPrompt.clearOffer() }
+                else { entertainmentPrompt.deferCurrent(at: sampledAt) }
             }
         }
-        let deferred = entertainmentRule.map { entertainmentPrompt.isDeferred($0, at: sampledAt) } ?? false
-        let hourlyRule = tab.flatMap { settings.trackedRule(for: $0.url) }
+        let deferred = candidate.map { entertainmentPrompt.isDeferred($0, at: sampledAt) } ?? false
         let mode = RefocusPlusPolicy.websiteMode(phase: phase, entertainmentRule: entertainmentRule,
-                                                hourlyRule: hourlyRule, deferred: deferred)
+                                                hourlyRule: hourlyRule, deferred: deferred,
+                                                classification: classification, host: tab?.host,
+                                                entertainmentEnabled: entertainmentEnabled)
+        let shouldOffer = mode.offersEntertainment || (stremioIsActive && !deferred)
+        if phase != .ready || !plusEnabled || !entertainmentEnabled || !shouldOffer {
+            entertainmentPrompt.clearOffer()
+            offerTab = nil
+        } else if let candidate, entertainmentPrompt.offer == nil, !deferred {
+            entertainmentPrompt.request(key: candidate, site: tab?.host ?? "Stremio",
+                                        supportsHourly: tab != nil,
+                                        title: usesAI ? tab.flatMap { YouTubeTitlePreview.normalizedTitle($0.title) } : nil,
+                                        at: sampledAt)
+            offerTab = tab
+            offerUsesAI = usesAI
+        }
         switch mode {
         case .blocked:
             aiObservation = nil
@@ -385,34 +392,15 @@ actor BrowserLimitMonitor {
             }
             await publish(at: sampledAt, message: errorMessage)
             return
-        case .ask, .entertainment:
-            aiObservation = nil
+        case .checking, .ask, .entertainment:
             await endSession(at: sampledAt)
             await publish(at: sampledAt, message: errorMessage)
             return
-        case .untracked, .hourly:
+        case .untracked, .hourly, .hourlyWithOffer:
             break
         }
 
-        if plusEnabled, await canUsePlusAI() {
-            if tryCloseAfterClassification(tab, at: sampledAt), let tab {
-                do {
-                    if try await closeAndSave(tab, at: sampledAt, forPlusAI: true) {
-                        aiObservation = nil
-                        await endSession(at: sampledAt)
-                        await onAIStatus("Closed a distracting tab on \(tab.host). Find it under ReFocus Plus → Closed Tab History.")
-                        await publish(at: sampledAt, message: errorMessage)
-                        return
-                    }
-                } catch {
-                    await onAIStatus("Couldn’t close the tab. Check browser Automation and local storage.")
-                }
-            }
-        } else {
-            aiObservation = nil
-        }
-
-        guard plusEnabled, settings.enabled, let tab, case .hourly(let domain) = mode else {
+        guard plusEnabled, settings.enabled, let tab, let domain = mode.hourlyDomain else {
             await endSession(at: now)
             await publish(at: now, message: errorMessage)
             return
@@ -423,6 +411,10 @@ actor BrowserLimitMonitor {
             do {
                 let budget = try await worker.browserUsageBudget(at: now, activeSessionID: nil, limitSeconds: settings.limitSeconds)
                 if budget.availableAt != nil {
+                    if mode.offersEntertainment, entertainmentPrompt.offer != nil {
+                        await publish(at: now, domain: domain, budget: budget)
+                        return
+                    }
                     await enforceHourlyLimit(for: tab, domain: domain, at: now, budget: budget, revision: sampledExtensionRevision)
                     return
                 }
@@ -463,7 +455,7 @@ actor BrowserLimitMonitor {
             await publish(at: now, message: "Could not read local browser usage: \(error.localizedDescription)")
             return
         }
-        if budget.used >= budget.limitSeconds {
+        if budget.used >= budget.limitSeconds && !(mode.offersEntertainment && entertainmentPrompt.offer != nil) {
             await enforceHourlyLimit(for: tab, domain: domain, at: now, budget: budget, revision: sampledExtensionRevision)
         } else {
             await publish(at: now, domain: domain, budget: budget)
@@ -476,25 +468,23 @@ actor BrowserLimitMonitor {
         aiReopenExceptions[url] = now.addingTimeInterval(600)
     }
 
-    // Network work does not block browser polling or enforce any action on
-    // completion. Only a fresh sample at a later poll can use its verdict.
-    private func tryCloseAfterClassification(_ tab: ActiveBrowserTab?, at now: Date) -> Bool {
+    // Only a fresh poll of the exact URL and title can use a verdict.
+    private func classifyActiveTab(_ tab: ActiveBrowserTab?, at now: Date) -> RefocusPlusPolicy.WebsiteClassification {
         guard let tab, !tab.isPrivate, tab.windowID != nil, tab.tabID != nil,
               let page = BrowserAIPage(url: tab.url, title: tab.title),
               now >= (aiReopenExceptions[tab.url] ?? .distantPast) else {
             aiObservation = nil
-            return false
+            return .unsure
         }
         if aiObservation?.tab != tab { aiObservation = (tab, now) }
-        guard let observation = aiObservation, now.timeIntervalSince(observation.since) >= BrowserAIPage.dwell else {
-            return false
+        let key = PageKey(exactURL: tab.url, page: page)
+        if let classification = aiVerdicts[key] { return classification }
+        let age = now.timeIntervalSince(aiObservation?.since ?? now)
+        let fallback: RefocusPlusPolicy.WebsiteClassification = age < BrowserAIPage.maximumRoutingWait
+            && now >= aiRetryUntil ? .pending : .unsure
+        guard age >= BrowserAIPage.dwell, !aiRequestInFlight, now >= aiNextRequestAt else {
+            return fallback
         }
-        if let verdict = aiVerdicts[page] {
-            guard verdict == .distracting, now >= aiNextCloseAt else { return false }
-            aiNextCloseAt = now.addingTimeInterval(10)
-            return true
-        }
-        guard !aiRequestInFlight, now >= aiNextRequestAt else { return false }
         aiRequestInFlight = true
         aiNextRequestAt = now.addingTimeInterval(BrowserAIPage.requestSpacing)
         Task {
@@ -502,15 +492,18 @@ actor BrowserLimitMonitor {
             do {
                 let result = try await classifyPage(page)
                 if aiVerdicts.count >= 256 { aiVerdicts.removeAll(keepingCapacity: true) }
-                aiVerdicts[page] = result.verdict
+                aiVerdicts[key] = .init(result.verdict)
                 let usage = result.usage.map { " Last check: \($0.totalTokens) tokens." } ?? ""
-                await onAIStatus("Monitoring active tabs.\(usage)")
+                await onAIStatus("Last classification: \(result.verdict.rawValue).\(usage)")
+            } catch is CancellationError {
+                return
             } catch {
-                aiNextRequestAt = Date().addingTimeInterval(BrowserAIPage.retryDelay)
-                await onAIStatus("\(error.localizedDescription) Tabs stay open on failed checks; retrying in a minute.")
+                aiRetryUntil = Date().addingTimeInterval(BrowserAIPage.retryDelay)
+                aiNextRequestAt = aiRetryUntil
+                await onAIStatus("\(error.localizedDescription) Normal hourly rules still apply; retrying in a minute.")
             }
         }
-        return false
+        return fallback
     }
 
     private func enforceHourlyLimit(
@@ -542,7 +535,7 @@ actor BrowserLimitMonitor {
     }
 
     private func closeAndSave(
-        _ tab: ActiveBrowserTab, at now: Date, forPlusAI: Bool = false, forEntertainment: Bool = false,
+        _ tab: ActiveBrowserTab, at now: Date, forEntertainment: Bool = false,
         hourlyRevision: Int? = nil
     ) async throws -> Bool {
         let receipt = ClosedBrowserTab(
@@ -553,15 +546,13 @@ actor BrowserLimitMonitor {
         do {
             let restrictions = await currentRestrictions()
             let sameForeground = await MainActor.run {
-                (!forPlusAI || canUsePlusAI())
-                    && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == tab.bundleID
+                NSWorkspace.shared.frontmostApplication?.bundleIdentifier == tab.bundleID
             }
             let eligible = restrictions.plus && (!forEntertainment || restrictions.entertainment) && sameForeground
             let hourlyUnchanged = hourlyRevision.map {
                 $0 == extensionRevision && !isGrantingExtension && Date() < BrowserUsagePolicy.hour(containing: now).end
             } ?? true
-            if eligible, hourlyUnchanged, try BrowserAppleEvents.closeActiveTab(bundleID: tab.bundleID, expectedURL: tab.url,
-                                                              verifiedTab: forPlusAI ? tab : nil) {
+            if eligible, hourlyUnchanged, try BrowserAppleEvents.closeActiveTab(bundleID: tab.bundleID, expectedURL: tab.url) {
                 closedTabs = (try? await worker.recentClosedBrowserTabs()) ?? ([receipt] + closedTabs)
                 return true
             }

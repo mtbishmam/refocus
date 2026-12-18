@@ -175,10 +175,15 @@ configured. The request contains a bounded title and the URL's origin with at
 most a recognized route; no tools or planner context. It skips browser-internal
 pages, local-style addresses, common sensitive routes and Chromium incognito.
 Safari does not expose a private-window flag. Repeated checks reuse a bounded
-in-memory verdict cache; errors pause new requests briefly. Only an exact
-distracting verdict can close a tab, after rechecking its window, identity,
-URL, and title. The existing local closed-tab list lets the user reopen that
-URL with a ten-minute AI-only exception.
+in-memory verdict cache keyed by exact URL and bounded title; errors pause new
+requests briefly. Only a clear distracting verdict can offer an entertainment
+session in AI mode; the app rechecks the active tab's window, identity, exact
+URL, and title before accepting. A distracting verdict enters the shared
+clock-hour allowance even while the prompt is pending or offers are disabled,
+unless entertainment is already active. The countdown is visible in the menu
+and Settings. Study titles start neither timer; unclear titles follow site
+rules. No verdict alone closes a tab. Configured curfew and session lockout
+still apply.
 
 [Workspace](workspace.md) is a built-in macOS feature available from the
 ReFocus menu and Settings. ReFocus owns the lifetime of its bundled, separately

@@ -39,4 +39,5 @@ public struct BrowserAIPage: Codable, Hashable, Sendable {
     public static let dwell: TimeInterval = 4
     public static let requestSpacing: TimeInterval = 10
     public static let retryDelay: TimeInterval = 60
+    public static let maximumRoutingWait: TimeInterval = 30
 }

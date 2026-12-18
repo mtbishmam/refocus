@@ -35,15 +35,72 @@ public enum RefocusPlusPolicy {
     }
 
     public enum WebsiteMode: Equatable, Sendable {
-        case untracked, ask, entertainment, blocked
-        case hourly(String)
+        case untracked, checking, ask, entertainment, blocked
+        case hourly(String), hourlyWithOffer(String)
+
+        public var hourlyDomain: String? {
+            switch self {
+            case .hourly(let domain), .hourlyWithOffer(let domain): domain
+            default: nil
+            }
+        }
+
+        public var offersEntertainment: Bool {
+            switch self {
+            case .ask, .hourlyWithOffer: true
+            default: false
+            }
+        }
+    }
+
+    public enum WebsiteClassification: Equatable, Sendable {
+        case off, pending, productive, distracting, unsure
+
+        public init(_ verdict: YouTubeTitlePreview.Verdict) {
+            switch verdict {
+            case .productive: self = .productive
+            case .distracting: self = .distracting
+            case .unsure: self = .unsure
+            }
+        }
     }
 
     public static func websiteMode(
-        phase: Phase, entertainmentRule: String?, hourlyRule: String?, deferred: Bool
+        phase: Phase, entertainmentRule: String?, hourlyRule: String?, deferred: Bool,
+        classification: WebsiteClassification = .off, host: String? = nil, entertainmentEnabled: Bool = true
     ) -> WebsiteMode {
+        let entertainmentRule = entertainmentEnabled ? entertainmentRule : nil
+        let hourly = hourlyRule.map(WebsiteMode.hourly) ?? .untracked
+        // Keep the explicit curfew and lockout for configured entertainment
+        // sites. AI-only sites can still use hourly time when no offer is possible.
+        if entertainmentRule != nil {
+            switch phase {
+            case .finished, .curfew: return .blocked
+            case .ready, .entertainment: break
+            }
+        }
+        if classification != .off {
+            let fallback = (hourlyRule ?? entertainmentRule).map(WebsiteMode.hourly) ?? .untracked
+            switch classification {
+            case .off: break
+            case .pending:
+                // Don't charge or close a productive video while waiting for
+                // its verdict. The caller bounds this wait.
+                return .checking
+            case .productive: return .untracked
+            case .unsure: return fallback
+            case .distracting:
+                guard let domain = hourlyRule ?? entertainmentRule ?? host else { return hourly }
+                guard entertainmentEnabled else { return .hourly(domain) }
+                switch phase {
+                case .ready: return deferred ? .hourly(domain) : .hourlyWithOffer(domain)
+                case .entertainment: return .entertainment
+                case .finished, .curfew: return .hourly(domain)
+                }
+            }
+        }
         guard let entertainmentRule else {
-            return hourlyRule.map(WebsiteMode.hourly) ?? .untracked
+            return hourly
         }
         switch phase {
         case .ready: return deferred ? .hourly(hourlyRule ?? entertainmentRule) : .ask
@@ -57,6 +114,7 @@ public enum RefocusPlusPolicy {
         public let site: String
         public let deadline: Date
         public let supportsHourly: Bool
+        public let title: String?
     }
 
     public struct EntertainmentPrompt: Sendable {
@@ -74,13 +132,13 @@ public enum RefocusPlusPolicy {
             return deferredKeys.contains(key)
         }
 
-        public mutating func request(key: String, site: String, supportsHourly: Bool, at now: Date) {
+        public mutating func request(key: String, site: String, supportsHourly: Bool, title: String? = nil, at now: Date) {
             updateHour(at: now)
             guard offer == nil, !deferredKeys.contains(key) else { return }
             self.key = key
             offer = EntertainmentOffer(id: UUID(), site: site,
                 deadline: min(now.addingTimeInterval(Self.decisionSeconds), hourEnd),
-                supportsHourly: supportsHourly)
+                supportsHourly: supportsHourly, title: title)
         }
 
         public mutating func respond(id: UUID, at now: Date) -> Bool {

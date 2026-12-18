@@ -127,6 +127,11 @@ site lists remain editable. **Closed Tab History** groups repeat closures and
 offers search, site filters, and page controls. Click the menu-bar icon for the
 timers. Preferences and entertainment sessions stay on this Mac.
 
+Enable **ReFocus Plus AI** to use the active tab title. Clear entertainment
+uses the same hourly countdown as social media and offers an entertainment
+session when available. Study titles skip both; ambiguous titles follow the
+configured site rules. The AI itself does not close tabs.
+
 ## Build and verify
 
 ```sh

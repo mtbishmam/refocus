@@ -73,9 +73,9 @@ struct YouTubeTitlePreviewView: View {
 
     private func verdictLabel(_ verdict: YouTubeTitlePreview.Verdict) -> String {
         switch verdict {
-        case .productive: "Would keep · Productive"
-        case .distracting: "Would close · Distracting"
-        case .unsure: "Would keep · Not enough evidence"
+        case .productive: "Productive · No entertainment prompt"
+        case .distracting: "Distracting · Would offer entertainment"
+        case .unsure: "Not enough evidence · No entertainment prompt"
         }
     }
 }

@@ -2052,6 +2052,77 @@ do {
         try expect(!prompt.isDeferred(rule, at: BrowserUsagePolicy.hour(containing: now).end),
                    "The next hour did not reset the request")
     }
+    try check("Plus AI routes study, entertainment, and unknown titles without an AI closure") {
+        let now = try date("2026-12-13 19:10:00")
+        let later = now.addingTimeInterval(21_600)
+        func route(_ verdict: RefocusPlusPolicy.WebsiteClassification, phase: RefocusPlusPolicy.Phase = .ready,
+                   listed: Bool = true, deferred: Bool = false,
+                   entertainmentEnabled: Bool = true) -> RefocusPlusPolicy.WebsiteMode {
+            RefocusPlusPolicy.websiteMode(phase: phase, entertainmentRule: listed ? "youtube.com" : nil,
+                                          hourlyRule: listed ? "youtube.com" : nil, deferred: deferred,
+                                          classification: verdict, host: listed ? "youtube.com" : "video.example.org",
+                                          entertainmentEnabled: entertainmentEnabled)
+        }
+        // Simulated API verdicts paired with the same domain and route.
+        for (title, label, expected) in [
+            ("Linear Algebra: Eigenvectors and Diagonalization", "productive", RefocusPlusPolicy.WebsiteMode.untracked),
+            ("Funniest Celebrity Reaction Clips", "distracting", .hourlyWithOffer("youtube.com")),
+            ("You Need to See This", "unsure", .hourly("youtube.com")),
+        ] {
+            let page = try require(BrowserAIPage(url: "https://www.youtube.com/watch?v=fixture", title: title), "Missing fixture page")
+            try expect(page.title == title, "The classifier did not receive the video title")
+            let json = Data("""
+                {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"\(label)"}]}]}
+                """.utf8)
+            let result = try YouTubeTitlePreview.decodeResponse(json)
+            try expect(route(.init(result.verdict)) == expected, "Unexpected routing for \(title)")
+        }
+        try expect(route(.pending) == .checking, "The existing domain rule preempted AI classification")
+        try expect(route(.distracting, deferred: true) == .hourly("youtube.com"), "Declining did not route to hourly")
+        let distraction = route(.distracting, listed: false)
+        try expect(distraction.offersEntertainment && distraction.hourlyDomain == "video.example.org",
+                   "Unlisted entertainment must be metered before the popup is answered")
+        let disabledOffer = route(.distracting, listed: false, entertainmentEnabled: false)
+        try expect(!disabledOffer.offersEntertainment && disabledOffer.hourlyDomain == "video.example.org",
+                   "Turning off offers disabled AI-based hourly tracking")
+        try expect(route(.distracting, phase: .finished(until: later), listed: false) == .hourly("video.example.org"),
+                   "AI-only page became untracked after the entertainment window")
+        try expect(route(.distracting, phase: .curfew(until: later), listed: false) == .hourly("video.example.org"),
+                   "AI-only page became untracked when the curfew prevented an offer")
+        try expect(route(.distracting, listed: false, deferred: true) == .hourly("video.example.org"), "Unlisted entertainment did not enter the shared hourly budget")
+        try expect(route(.productive, listed: false) == .untracked, "Unlisted study was wrongly metered")
+        try expect(route(.productive, phase: .entertainment(until: later)) == .untracked, "A study title started hourly tracking during entertainment")
+        try expect(route(.distracting, phase: .entertainment(until: later)) == .entertainment, "An active entertainment session was double-metered")
+        try expect(route(.productive, phase: .curfew(until: later)) == .blocked, "AI bypassed configured curfew")
+        try expect(route(.unsure, phase: .finished(until: later)) == .blocked, "AI bypassed configured session lockout")
+        try expect(route(.off) == .ask, "Disabling AI changed the configured site prompt")
+    }
+    try check("An unanswered AI offer uses the existing shared hourly countdown") {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-ai-meter-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let store = try RefocusStore(databaseURL: temp.appendingPathComponent("refocus.sqlite3"), calendar: calendar)
+        let now = try date("2026-12-18 12:05:00")
+        let social = BrowserUsageSession(host: "instagram.com", browserBundleID: "test", browserName: "Fixture",
+                                         startedAt: now.addingTimeInterval(-40), lastSeenAt: now)
+        try store.beginBrowserUsageSession(social)
+        try store.finishBrowserUsageSession(social.id, at: now)
+        let route = RefocusPlusPolicy.websiteMode(phase: .ready, entertainmentRule: nil, hourlyRule: nil,
+                                                 deferred: false, classification: .distracting, host: "video.example.org")
+        let domain = try require(route.hourlyDomain, "The AI offer did not provide a metered route")
+        var prompt = RefocusPlusPolicy.EntertainmentPrompt()
+        prompt.request(key: "video-fixture", site: domain, supportsHourly: true, at: now)
+        let distracting = BrowserUsageSession(host: domain, browserBundleID: "test", browserName: "Fixture",
+                                               startedAt: now, lastSeenAt: now)
+        try store.beginBrowserUsageSession(distracting)
+        let sample = now.addingTimeInterval(8)
+        let budget = try store.browserUsageBudget(at: sample, activeSessionID: distracting.id, limitSeconds: 300)
+        let remaining = BrowserUsagePolicy.remainingSeconds(limitSeconds: budget.limitSeconds,
+                                                             reportedUsageSeconds: budget.used, trackingActive: true,
+                                                             sampledAt: sample, now: sample)
+        try expect(prompt.offer != nil && remaining == 252, "The countdown paused for the popup or reset earlier social usage")
+        let started = try store.entertainmentStartedAt()
+        try expect(started == nil, "Entertainment launched without consent")
+    }
     try check("Closed tab history groups duplicates, retains the newest receipt and searches locally") {
         let start = try date("2026-12-13 19:10:00")
         let url = "https://www.youtube.com/watch?v=example"

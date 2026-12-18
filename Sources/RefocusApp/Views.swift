@@ -3145,7 +3145,7 @@ struct SettingsView: View {
                     Text("Launch at Login is off or awaiting macOS approval. Enable it in Startup or System Settings → Login Items for protection after login.")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                Text("When you open an entertainment site or Stremio, ReFocus asks first. Start Entertainment starts one six-hour window, ending by \(RefocusPlusPolicy.curfewStartHour):00 AM. Use Hourly Limit, or no answer, puts that site on your shared hourly budget instead. After a session expires, entertainment remains locked until \(RefocusPlusPolicy.curfewEndHour):00 AM.")
+                Text("Start Entertainment starts one six-hour window, ending by \(RefocusPlusPolicy.curfewStartHour):00 AM. Use Hourly Limit, or no answer, puts that site on your shared hourly budget instead. After a session expires, configured entertainment sites stay restricted until \(RefocusPlusPolicy.curfewEndHour):00 AM.")
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Tracked sites", value: "\(model.entertainmentRuleCount) rules")
                 TextEditor(text: $entertainmentSitesDraft)
@@ -3165,7 +3165,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Text("These sites offer the entertainment choice. Remove a site here to stop offering it; sites in Hourly Website Tracking still count there.")
+                Text("These sites are used for curfew and session lockout. With AI off, they also trigger the entertainment choice. AI can offer a session on other sites too. Hourly Website Tracking has its own list.")
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Entertainment app", value: "Stremio · \(RefocusPlusPolicy.stremioBundleID)")
                 LabeledContent("Curfew-only app", value: "Discord · \(RefocusPlusPolicy.discordBundleID)")
@@ -3184,7 +3184,7 @@ struct SettingsView: View {
                     set: { model.setRefocusPlusAIEnabled($0) }
                 ))
                 .disabled(!model.refocusPlusAIEnabled && (!model.refocusPlusEnabled || !model.openAIKeyConfigured))
-                Text("Automatically checks active tabs in Chrome, Brave, and Safari—not just listed sites. Sends the tab title and a stripped URL (domain and common route only) to OpenAI. Clearly distracting tabs are closed and saved locally. Uncertain tabs are left open.")
+                Text("AI checks active tabs in Chrome, Brave, and Safari using their title and a stripped URL. Clear entertainment starts the shared hourly timer and offers a session when available. Study titles skip both; unclear titles follow your site rules. Existing curfew and session lockout still apply.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Incognito tabs in Chrome and Brave are skipped. Safari does not report private browsing to ReFocus; turn this off before viewing sensitive pages.")
                     .font(.caption).foregroundStyle(.secondary)

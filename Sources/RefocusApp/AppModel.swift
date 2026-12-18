@@ -3124,6 +3124,7 @@ final class AppModel: ObservableObject {
                     let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                     await monitor.poll(frontmostBundleID: bundleID, plusEnabled: self.refocusPlusEnabled,
                                        entertainmentEnabled: self.plusEntertainmentEnabled,
+                                       aiEnabled: self.refocusPlusAIEnabled,
                                        entertainmentRules: self.entertainmentRules)
                     try await Task.sleep(for: .seconds(await monitor.nextPollDelay()))
                 }

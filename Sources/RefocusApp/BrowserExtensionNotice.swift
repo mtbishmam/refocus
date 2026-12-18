@@ -86,6 +86,7 @@ final class BrowserExtensionNotice {
 /// Keep the browser/app frontmost so consent can be checked against the same target.
 @MainActor
 final class EntertainmentChoiceNotice {
+    private let logger = Logger(subsystem: "com.mtbishmam.refocus", category: "WebsiteLimits")
     private var panel: NSPanel?
     private var offerID: UUID?
 
@@ -96,7 +97,7 @@ final class EntertainmentChoiceNotice {
         guard let screen = BrowserExtensionNotice.frontmostWindowScreen() else { return }
         let bounds = screen.visibleFrame
         let width = min(480, bounds.width - 28)
-        let height: CGFloat = 192
+        let height: CGFloat = offer.title == nil ? 192 : 232
         let rect = NSRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
         let window = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false, screen: screen)
@@ -106,8 +107,10 @@ final class EntertainmentChoiceNotice {
         window.hidesOnDeactivate = false
         window.isOpaque = false
         window.backgroundColor = .clear
+        window.appearance = NSAppearance(named: .darkAqua)
         window.hasShadow = true
-        window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
+        window.isMovable = false
+        window.animationBehavior = .none
         window.contentView = ExtensionNoticeHostingView(rootView: EntertainmentChoiceContent(offer: offer) { [weak self] start in
             guard Date() < offer.deadline else { self?.dismiss(); return }
             // Keep the receipt so another publish of this offer doesn't reopen it.
@@ -117,7 +120,10 @@ final class EntertainmentChoiceNotice {
         })
         panel = window
         offerID = offer.id
+        window.setFrame(rect, display: true)
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
         window.orderFrontRegardless()
+        logger.info("Presented entertainment choice")
     }
 
     func dismiss() {
@@ -135,8 +141,11 @@ private struct EntertainmentChoiceContent: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Start entertainment?", systemImage: "play.rectangle")
                 .font(.title2.bold()).foregroundStyle(.orange)
+            if let title = offer.title {
+                Text(title).font(.callout.weight(.medium)).lineLimit(2)
+            }
             Text(offer.supportsHourly
-                 ? "Start the six-hour session for \(offer.site), or use your hourly website limit."
+                 ? "Start the six-hour session for \(offer.site), or stay on your hourly website limit."
                  : "Start the six-hour entertainment session for Stremio?")
                 .foregroundStyle(.secondary)
             HStack {
