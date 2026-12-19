@@ -50,6 +50,9 @@ final class AppModel: ObservableObject {
     }
     @Published var currentCheckIn: CheckIn?
     @Published private(set) var screenBreakSkipsUsed = 0
+    @Published private(set) var unplannedWorkStatus: UnplannedWorkStatus?
+    @Published private(set) var isStartingUnplannedWork = false
+    @Published private(set) var unplannedWorkIssue: String?
     @Published var streakDefinitions: [StreakDefinition] = []
     @Published var streakSummaries: [StreakSummary] = []
     @Published var dailyFieldDefinitions: [DailyFieldDefinition] = []
@@ -1157,7 +1160,38 @@ final class AppModel: ObservableObject {
     }
 
     var isPlanningGateRequired: Bool {
-        noPlanBlockEnabled && isInsidePlanningHours && !isPlanCommitted
+        noPlanBlockEnabled && isInsidePlanningHours && !isUnplannedWorkActive && !isPlanCommitted
+    }
+
+    private var isUnplannedWorkActive: Bool {
+        unplannedWorkStatus?.activeUntil.map { now < $0 } ?? false
+    }
+
+    func startUnplannedWork(cycles: Int) {
+        guard let worker, overlayController.mode == .planningGate,
+              isPlanningGateRequired, !isStartingUnplannedWork else { return }
+        let start = Date()
+        let key = Self.unplannedWorkQuotaKey(at: start)
+        guard key == unplannedWorkQuotaKey, let status = unplannedWorkStatus,
+              !UnplannedWorkAllowance.availableCycleStarts(at: start, used: status.used).isEmpty else {
+            tick(at: start)
+            return
+        }
+        isStartingUnplannedWork = true
+        unplannedWorkIssue = nil
+        Task { [weak self] in
+            guard let self else { return }
+            defer { isStartingUnplannedWork = false }
+            do {
+                let reserved = try await worker.reserveUnplannedWork(cycles: cycles, at: start)
+                tick()
+                guard unplannedWorkQuotaKey == key else { return }
+                unplannedWorkStatus = reserved
+                tick()
+            } catch {
+                unplannedWorkIssue = "Couldn’t start an unplanned cycle. Try again."
+            }
+        }
     }
 
     var executionTasks: [PlanTask] {
@@ -2616,6 +2650,9 @@ final class AppModel: ObservableObject {
         if previousQuotaKey != currentQuotaKey {
             unplannedWorkQuotaKey = currentQuotaKey
             screenBreakSkipsUsed = 0
+            unplannedWorkStatus = nil
+            unplannedWorkIssue = nil
+            refreshUnplannedWork(at: date, quotaKey: currentQuotaKey)
             refreshScreenBreakSkipUsage(at: date, quotaKey: currentQuotaKey)
         }
 
@@ -2766,6 +2803,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+
+    private func refreshUnplannedWork(at date: Date, quotaKey: String) {
+        guard let worker else { return }
+        Task { [weak self] in
+            do {
+                let status = try await worker.unplannedWorkStatus(at: date)
+                guard let self, self.unplannedWorkQuotaKey == quotaKey else { return }
+                self.unplannedWorkStatus = status
+                self.tick()
+            } catch {
+                guard let self, self.unplannedWorkQuotaKey == quotaKey else { return }
+                self.unplannedWorkIssue = "Couldn’t load unplanned cycles. Reopen ReFocus to retry."
+            }
+        }
+    }
 
     private func refreshScreenBreakSkipUsage(at date: Date, quotaKey: String) {
         guard let worker else { return }
@@ -3047,6 +3099,7 @@ final class AppModel: ObservableObject {
                 self.aiDailyUsage = usage
             }
         }
+        refreshUnplannedWork(at: now, quotaKey: unplannedWorkQuotaKey)
         reloadVault()
         refreshQuickNoteExport()
         refreshVoiceNoteExport()

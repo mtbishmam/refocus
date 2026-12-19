@@ -1,0 +1,839 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0873E7128C3FE6C01B1A5756 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9F7D178AC0AE872F30F33C6C /* Foundation.framework */; };
+		1918DE6A251F410C3CD029BE /* UsageCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2C2AD92F3B3E8A4E381167 /* UsageCycle.swift */; };
+		21F857B17628525910A29FCE /* ActivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2727FA0E4DD468FF9A17CCB5 /* ActivityMonitor.swift */; };
+		22D21EC298A4F9BE49903342 /* UsageCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2C2AD92F3B3E8A4E381167 /* UsageCycle.swift */; };
+		38C3BACF61593A8A983A6DC5 /* ScreenTimeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F689B3E9F8C4B06D5A5C91D7 /* ScreenTimeState.swift */; };
+		3A130E3C747B169450269F9C /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9F7D178AC0AE872F30F33C6C /* Foundation.framework */; };
+		3A1A841F3DCEA0560B648E68 /* ScreenTimeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F689B3E9F8C4B06D5A5C91D7 /* ScreenTimeState.swift */; };
+		49596EE37B7A9DFAE7A671C9 /* UsageCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2C2AD92F3B3E8A4E381167 /* UsageCycle.swift */; };
+		4D37741E977010CE46BA4DBE /* UsageCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2C2AD92F3B3E8A4E381167 /* UsageCycle.swift */; };
+		6F372AB1879AA8FC29A54578 /* ShieldButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87189ABB4B062FC392179621 /* ShieldButtons.swift */; };
+		6F7E90860E03870425B74132 /* ScreenTimeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAC3DF608AC2CFEF0D82A4E4 /* ScreenTimeController.swift */; };
+		734FBBC308BCFA1DB2525608 /* ScreenTimeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAC3DF608AC2CFEF0D82A4E4 /* ScreenTimeController.swift */; };
+		8BE977FA4DC652ABE5727FBD /* ActivityMonitor.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 5F173D40C8209C483079B860 /* ActivityMonitor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		94B3770CB4C4732C79036EC3 /* ShieldButtons.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = DF3AD61CF75184DB5FBE288D /* ShieldButtons.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		98FDC48E45510041B0619639 /* ScreenTimeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F689B3E9F8C4B06D5A5C91D7 /* ScreenTimeState.swift */; };
+		ABBF85CB0117CF0709EBFD1B /* ShieldAppearance.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 4C2B8521476D5B6FC0AA15AE /* ShieldAppearance.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C0FD9718AB5FC56DAABD71BF /* ShieldAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59002F879A0B6CE7BEE3DA1C /* ShieldAppearance.swift */; };
+		C14594719BB44207F8C49560 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9E34B3DBABBB3A759FBDE338 /* Assets.xcassets */; };
+		D0D3A77228578F8B57FFB153 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9F7D178AC0AE872F30F33C6C /* Foundation.framework */; };
+		F04773879B41898F5F0E20AB /* ReFocusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33301D7D664BCDAA670FE70B /* ReFocusApp.swift */; };
+		F2A79933708223308DC30C78 /* ScreenTimeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F689B3E9F8C4B06D5A5C91D7 /* ScreenTimeState.swift */; };
+		F4597DB1BED1866EB601303D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9F7D178AC0AE872F30F33C6C /* Foundation.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		9D13ABC6C6DB398214C17547 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CA10E6A31FC676564A519D44 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5E3B387DE848473C0D698227;
+			remoteInfo = ShieldAppearance;
+		};
+		A7834625C4DAFD7152F8350A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CA10E6A31FC676564A519D44 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F9411AC03EAF47724BCCA8BD;
+			remoteInfo = ShieldButtons;
+		};
+		DB343F95615ABC7EE47B4E84 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CA10E6A31FC676564A519D44 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F49523A52FA45BA8269FB1B6;
+			remoteInfo = ActivityMonitor;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		850CA6DC09B3E830BCFF7D72 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				8BE977FA4DC652ABE5727FBD /* ActivityMonitor.appex in Embed App Extensions */,
+				ABBF85CB0117CF0709EBFD1B /* ShieldAppearance.appex in Embed App Extensions */,
+				94B3770CB4C4732C79036EC3 /* ShieldButtons.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		02535204ECF556B37294406B /* ShieldAppearance.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = ShieldAppearance.plist; sourceTree = "<group>"; };
+		0C8EC85D3D4DFF848EFF8762 /* ReFocus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ReFocus.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2727FA0E4DD468FF9A17CCB5 /* ActivityMonitor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivityMonitor.swift; sourceTree = "<group>"; };
+		2F2C2AD92F3B3E8A4E381167 /* UsageCycle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UsageCycle.swift; sourceTree = "<group>"; };
+		33301D7D664BCDAA670FE70B /* ReFocusApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReFocusApp.swift; sourceTree = "<group>"; };
+		3F2FB1B94D53EE748B4107C7 /* ShieldButtons.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = ShieldButtons.plist; sourceTree = "<group>"; };
+		4C2B8521476D5B6FC0AA15AE /* ShieldAppearance.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShieldAppearance.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		59002F879A0B6CE7BEE3DA1C /* ShieldAppearance.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldAppearance.swift; sourceTree = "<group>"; };
+		5F173D40C8209C483079B860 /* ActivityMonitor.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ActivityMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6727D567B3ECE94ECA5D83ED /* ActivityMonitor.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = ActivityMonitor.plist; sourceTree = "<group>"; };
+		87189ABB4B062FC392179621 /* ShieldButtons.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldButtons.swift; sourceTree = "<group>"; };
+		9E34B3DBABBB3A759FBDE338 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9F7D178AC0AE872F30F33C6C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		DF3AD61CF75184DB5FBE288D /* ShieldButtons.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShieldButtons.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EAC3DF608AC2CFEF0D82A4E4 /* ScreenTimeController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenTimeController.swift; sourceTree = "<group>"; };
+		F5C7637360FCD2A858937608 /* ScreenTime.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ScreenTime.entitlements; sourceTree = "<group>"; };
+		F689B3E9F8C4B06D5A5C91D7 /* ScreenTimeState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenTimeState.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		23AE9E2A264AC09B292C02B0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0873E7128C3FE6C01B1A5756 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7BCB24746D0A193FB5CEECBF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3A130E3C747B169450269F9C /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A309DE13E231564AC7999100 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F4597DB1BED1866EB601303D /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CF41C510F4AA2442A6855655 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0D3A77228578F8B57FFB153 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		187FFF0F336B7031DB08B0D3 = {
+			isa = PBXGroup;
+			children = (
+				38FA59F998E12AF47A4FCD75 /* Products */,
+				98F9115FA42EA60907C9F1B8 /* Frameworks */,
+				E37AA82DE8A9AF56929BB702 /* Shared */,
+				A1E099EFA423D1D31A03BC12 /* Support */,
+				F648C586FC4FF1B85C960E79 /* App */,
+				D1DA96FFDF82F3AF0CE9CE0E /* Monitor */,
+				DE62C9287990F99F5ECB8911 /* ShieldConfiguration */,
+				E4C5E576E42706F6A9C1F441 /* ShieldAction */,
+			);
+			sourceTree = "<group>";
+		};
+		2F9B8173BFFDDFCC0CB047DB /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				9F7D178AC0AE872F30F33C6C /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		38FA59F998E12AF47A4FCD75 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0C8EC85D3D4DFF848EFF8762 /* ReFocus.app */,
+				5F173D40C8209C483079B860 /* ActivityMonitor.appex */,
+				4C2B8521476D5B6FC0AA15AE /* ShieldAppearance.appex */,
+				DF3AD61CF75184DB5FBE288D /* ShieldButtons.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		98F9115FA42EA60907C9F1B8 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2F9B8173BFFDDFCC0CB047DB /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A1E099EFA423D1D31A03BC12 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				F5C7637360FCD2A858937608 /* ScreenTime.entitlements */,
+				6727D567B3ECE94ECA5D83ED /* ActivityMonitor.plist */,
+				02535204ECF556B37294406B /* ShieldAppearance.plist */,
+				3F2FB1B94D53EE748B4107C7 /* ShieldButtons.plist */,
+			);
+			name = Support;
+			path = Support;
+			sourceTree = "<group>";
+		};
+		D1DA96FFDF82F3AF0CE9CE0E /* Monitor */ = {
+			isa = PBXGroup;
+			children = (
+				2727FA0E4DD468FF9A17CCB5 /* ActivityMonitor.swift */,
+			);
+			name = Monitor;
+			path = Monitor;
+			sourceTree = "<group>";
+		};
+		DE62C9287990F99F5ECB8911 /* ShieldConfiguration */ = {
+			isa = PBXGroup;
+			children = (
+				59002F879A0B6CE7BEE3DA1C /* ShieldAppearance.swift */,
+			);
+			name = ShieldConfiguration;
+			path = ShieldConfiguration;
+			sourceTree = "<group>";
+		};
+		E37AA82DE8A9AF56929BB702 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				2F2C2AD92F3B3E8A4E381167 /* UsageCycle.swift */,
+				F689B3E9F8C4B06D5A5C91D7 /* ScreenTimeState.swift */,
+				EAC3DF608AC2CFEF0D82A4E4 /* ScreenTimeController.swift */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		E4C5E576E42706F6A9C1F441 /* ShieldAction */ = {
+			isa = PBXGroup;
+			children = (
+				87189ABB4B062FC392179621 /* ShieldButtons.swift */,
+			);
+			name = ShieldAction;
+			path = ShieldAction;
+			sourceTree = "<group>";
+		};
+		F648C586FC4FF1B85C960E79 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				33301D7D664BCDAA670FE70B /* ReFocusApp.swift */,
+				9E34B3DBABBB3A759FBDE338 /* Assets.xcassets */,
+			);
+			name = App;
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5E3B387DE848473C0D698227 /* ShieldAppearance */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6C7D34BCD3C930553A7A980F /* Build configuration list for PBXNativeTarget "ShieldAppearance" */;
+			buildPhases = (
+				16EED5C74F8B9E57FC47C780 /* Sources */,
+				23AE9E2A264AC09B292C02B0 /* Frameworks */,
+				F059C352E198BFABF906074C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShieldAppearance;
+			productName = ShieldAppearance;
+			productReference = 4C2B8521476D5B6FC0AA15AE /* ShieldAppearance.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C02FBA551BC6223ABB7078D3 /* ReFocus */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 67FB11963F5A014BED1235F6 /* Build configuration list for PBXNativeTarget "ReFocus" */;
+			buildPhases = (
+				A32774629E4199CBA84EED0A /* Sources */,
+				CF41C510F4AA2442A6855655 /* Frameworks */,
+				DE539C95AAF641B8BF8E22EB /* Resources */,
+				850CA6DC09B3E830BCFF7D72 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D8FB5E548B6AC0352BA23316 /* PBXTargetDependency */,
+				8AEF993B3E336EE6F97D31D4 /* PBXTargetDependency */,
+				1F8ABF71DBB837DAB665F7D4 /* PBXTargetDependency */,
+			);
+			name = ReFocus;
+			productName = ReFocus;
+			productReference = 0C8EC85D3D4DFF848EFF8762 /* ReFocus.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F49523A52FA45BA8269FB1B6 /* ActivityMonitor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0CCF6E3F85A26CC0EE992738 /* Build configuration list for PBXNativeTarget "ActivityMonitor" */;
+			buildPhases = (
+				15E461B551DE5704ADC36772 /* Sources */,
+				A309DE13E231564AC7999100 /* Frameworks */,
+				3DF3917F825C9CFB5B92C29A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ActivityMonitor;
+			productName = ActivityMonitor;
+			productReference = 5F173D40C8209C483079B860 /* ActivityMonitor.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		F9411AC03EAF47724BCCA8BD /* ShieldButtons */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 88158605D3ABD95C2EA906A1 /* Build configuration list for PBXNativeTarget "ShieldButtons" */;
+			buildPhases = (
+				AF720B5530972C39F2268355 /* Sources */,
+				7BCB24746D0A193FB5CEECBF /* Frameworks */,
+				D3AB931171562AB4CBAB81C7 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShieldButtons;
+			productName = ShieldButtons;
+			productReference = DF3AD61CF75184DB5FBE288D /* ShieldButtons.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		CA10E6A31FC676564A519D44 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					5E3B387DE848473C0D698227 = {
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.FamilyControls = {
+								enabled = 1;
+							};
+						};
+					};
+					C02FBA551BC6223ABB7078D3 = {
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.FamilyControls = {
+								enabled = 1;
+							};
+						};
+					};
+					F49523A52FA45BA8269FB1B6 = {
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.FamilyControls = {
+								enabled = 1;
+							};
+						};
+					};
+					F9411AC03EAF47724BCCA8BD = {
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.FamilyControls = {
+								enabled = 1;
+							};
+						};
+					};
+				};
+			};
+			buildConfigurationList = F6D7A7AF1E262CEC98345104 /* Build configuration list for PBXProject "ReFocus" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 187FFF0F336B7031DB08B0D3;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 38FA59F998E12AF47A4FCD75 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C02FBA551BC6223ABB7078D3 /* ReFocus */,
+				F49523A52FA45BA8269FB1B6 /* ActivityMonitor */,
+				5E3B387DE848473C0D698227 /* ShieldAppearance */,
+				F9411AC03EAF47724BCCA8BD /* ShieldButtons */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3DF3917F825C9CFB5B92C29A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D3AB931171562AB4CBAB81C7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DE539C95AAF641B8BF8E22EB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C14594719BB44207F8C49560 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F059C352E198BFABF906074C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		15E461B551DE5704ADC36772 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				21F857B17628525910A29FCE /* ActivityMonitor.swift in Sources */,
+				49596EE37B7A9DFAE7A671C9 /* UsageCycle.swift in Sources */,
+				38C3BACF61593A8A983A6DC5 /* ScreenTimeState.swift in Sources */,
+				734FBBC308BCFA1DB2525608 /* ScreenTimeController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		16EED5C74F8B9E57FC47C780 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0FD9718AB5FC56DAABD71BF /* ShieldAppearance.swift in Sources */,
+				22D21EC298A4F9BE49903342 /* UsageCycle.swift in Sources */,
+				F2A79933708223308DC30C78 /* ScreenTimeState.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A32774629E4199CBA84EED0A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F04773879B41898F5F0E20AB /* ReFocusApp.swift in Sources */,
+				4D37741E977010CE46BA4DBE /* UsageCycle.swift in Sources */,
+				98FDC48E45510041B0619639 /* ScreenTimeState.swift in Sources */,
+				6F7E90860E03870425B74132 /* ScreenTimeController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AF720B5530972C39F2268355 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6F372AB1879AA8FC29A54578 /* ShieldButtons.swift in Sources */,
+				1918DE6A251F410C3CD029BE /* UsageCycle.swift in Sources */,
+				3A1A841F3DCEA0560B648E68 /* ScreenTimeState.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1F8ABF71DBB837DAB665F7D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ShieldButtons;
+			target = F9411AC03EAF47724BCCA8BD /* ShieldButtons */;
+			targetProxy = A7834625C4DAFD7152F8350A /* PBXContainerItemProxy */;
+		};
+		8AEF993B3E336EE6F97D31D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ShieldAppearance;
+			target = 5E3B387DE848473C0D698227 /* ShieldAppearance */;
+			targetProxy = 9D13ABC6C6DB398214C17547 /* PBXContainerItemProxy */;
+		};
+		D8FB5E548B6AC0352BA23316 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ActivityMonitor;
+			target = F49523A52FA45BA8269FB1B6 /* ActivityMonitor */;
+			targetProxy = DB343F95615ABC7EE47B4E84 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		277C8D41F521AC6FF2C2C1B8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Support/ActivityMonitor.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios.ActivityMonitor;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		2B37A39EE5D38030E679B462 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Support/ActivityMonitor.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios.ActivityMonitor;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		43952EC1BD307FAA777C848F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Support/ShieldButtons.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios.ShieldButtons;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		78261D664C74BC14FECFCB20 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		826B082E5A3B3A9DE55F0E96 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ReFocus;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		895991B26683ED3D737BB1B9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Support/ShieldButtons.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios.ShieldButtons;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		90D042110D03A578FAC34740 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Support/ShieldAppearance.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios.ShieldAppearance;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A5E941102B00A0E1A380AE46 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ReFocus;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		D680BADEB5D44C637ACC6235 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		FDF4DE080AA36CB86683B876 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Support/ScreenTime.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Support/ShieldAppearance.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mtbishmam.refocus.ios.ShieldAppearance;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0CCF6E3F85A26CC0EE992738 /* Build configuration list for PBXNativeTarget "ActivityMonitor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2B37A39EE5D38030E679B462 /* Release */,
+				277C8D41F521AC6FF2C2C1B8 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		67FB11963F5A014BED1235F6 /* Build configuration list for PBXNativeTarget "ReFocus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A5E941102B00A0E1A380AE46 /* Release */,
+				826B082E5A3B3A9DE55F0E96 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6C7D34BCD3C930553A7A980F /* Build configuration list for PBXNativeTarget "ShieldAppearance" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				90D042110D03A578FAC34740 /* Release */,
+				FDF4DE080AA36CB86683B876 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		88158605D3ABD95C2EA906A1 /* Build configuration list for PBXNativeTarget "ShieldButtons" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				895991B26683ED3D737BB1B9 /* Release */,
+				43952EC1BD307FAA777C848F /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F6D7A7AF1E262CEC98345104 /* Build configuration list for PBXProject "ReFocus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D680BADEB5D44C637ACC6235 /* Debug */,
+				78261D664C74BC14FECFCB20 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = CA10E6A31FC676564A519D44 /* Project object */;
+}

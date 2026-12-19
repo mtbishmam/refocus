@@ -1003,57 +1003,46 @@ public final class RefocusStore: @unchecked Sendable {
         return (start, end)
     }
 
-    public func unplannedWorkReleaseCount(at date: Date) throws -> Int {
-        Int(try scalar(
-            "SELECT COUNT(*) FROM unplanned_work_releases WHERE day = ? AND block_index = ?",
-            [.text(dayKey(date)), .integer(UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar))]
-        ) ?? "0") ?? 0
+    public func unplannedWorkStatus(at date: Date) throws -> UnplannedWorkStatus {
+        let day = dayKey(date)
+        let block = UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar)
+        var used = 0
+        var reserved: Set<Date> = []
+        try query(
+            "SELECT release_id, started_at FROM unplanned_work_releases WHERE day = ? AND block_index = ?",
+            [.text(day), .integer(block)]
+        ) { row in
+            used += 1
+            // Legacy click-timed releases still count if present but are not
+            // treated as reservations under the new wall-clock policy.
+            if row.text(0)?.hasPrefix("cycle-v2:") == true {
+                reserved.insert(Date(timeIntervalSince1970: row.double(1)))
+            }
+        }
+        let current = WallClock(calendar: calendar).snapshot(at: date).cycleStart
+        var end = current
+        while reserved.contains(end) { end = end.addingTimeInterval(UnplannedWorkAllowance.cycleSeconds) }
+        return UnplannedWorkStatus(used: used, activeUntil: end > current ? end : nil)
     }
 
-    public func activeUnplannedWorkReleaseEnd(at date: Date) throws -> Date? {
-        guard let startedAt = try scalar(
-            "SELECT MAX(started_at) FROM unplanned_work_releases WHERE started_at <= ? AND started_at > ?",
-            [
-                .double(date.timeIntervalSince1970),
-                .double(date.timeIntervalSince1970 - UnplannedWorkAllowance.durationSeconds)
-            ]
-        ).flatMap(Double.init) else { return nil }
-        let end = Date(timeIntervalSince1970: startedAt + UnplannedWorkAllowance.durationSeconds)
-        return end > date ? end : nil
-    }
-
-    /// Grants at most two durable 25-minute no-plan releases in each six-hour
-    /// wall-clock block. The release ID makes a retried click idempotent.
-    public func recordUnplannedWorkRelease(
-        id: String, at date: Date
-    ) throws -> UnplannedWorkReleaseResult {
-        var granted = false
+    /// A run reserves consecutive wall-clock focus cycles in one commit. A
+    /// second click during that run returns its existing reservation.
+    public func reserveUnplannedWork(cycles: Int, at date: Date) throws -> UnplannedWorkStatus {
         try transaction {
+            let status = try unplannedWorkStatus(at: date)
+            guard status.activeUntil == nil, cycles > 0 else { return }
+            let starts = UnplannedWorkAllowance.availableCycleStarts(at: date, used: status.used, calendar: calendar)
             let day = dayKey(date)
             let block = UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar)
-            let alreadyRecorded = try scalar(
-                "SELECT release_id FROM unplanned_work_releases WHERE day = ? AND block_index = ? AND release_id = ?",
-                [.text(day), .integer(block), .text(id)]
-            ) != nil
-            let count = Int(try scalar(
-                "SELECT COUNT(*) FROM unplanned_work_releases WHERE day = ? AND block_index = ?",
-                [.text(day), .integer(block)]
-            ) ?? "0") ?? 0
-            if alreadyRecorded {
-                granted = true
-                return
+            for start in starts.prefix(cycles) {
+                let epoch = start.timeIntervalSince1970
+                try execute(
+                    "INSERT OR IGNORE INTO unplanned_work_releases(day, block_index, release_id, started_at) VALUES(?, ?, ?, ?)",
+                    [.text(day), .integer(block), .text("cycle-v2:\(Int64(epoch))"), .double(epoch)]
+                )
             }
-            guard count < UnplannedWorkAllowance.maximumBlocks else { return }
-            try execute(
-                "INSERT INTO unplanned_work_releases(day, block_index, release_id, started_at) VALUES(?, ?, ?, ?)",
-                [.text(day), .integer(block), .text(id), .double(date.timeIntervalSince1970)]
-            )
-            granted = true
         }
-        return UnplannedWorkReleaseResult(
-            granted: granted,
-            used: try unplannedWorkReleaseCount(at: date)
-        )
+        return try unplannedWorkStatus(at: date)
     }
 
     public func reminders() throws -> [ReminderDefinition] {

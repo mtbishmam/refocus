@@ -3125,7 +3125,7 @@ struct SettingsView: View {
             }
             Section("Blockers") {
                 Toggle("Enable No Plan Block", isOn: $model.noPlanBlockEnabled)
-                Text("From 06:00 to 23:00 Dhaka time, save at least one scheduled work task in the active planning block to unlock work. The regular five-minute screen break stays enabled either way.")
+                Text("From 06:00 to 23:00 Dhaka time, save a scheduled work task or use one of three unplanned cycles per six-hour block. Regular five-minute screen breaks still apply.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3648,6 +3648,9 @@ struct PlanningGateOverlayView: View {
     var body: some View {
         let clockSnapshot = clock.snapshot
         let currentTime = clockSnapshot.phaseEnd.addingTimeInterval(-TimeInterval(clockSnapshot.secondsRemaining))
+        let status = model.unplannedWorkStatus
+        let remaining = status.map { max(0, UnplannedWorkAllowance.maximumCycles - $0.used) } ?? 0
+        let available = status.map { UnplannedWorkAllowance.availableCycleStarts(at: currentTime, used: $0.used).count } ?? 0
         ZStack {
             Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea()
             if isPrimary {
@@ -3657,7 +3660,7 @@ struct PlanningGateOverlayView: View {
                             .font(.system(size: 18, weight: .heavy, design: .rounded))
                             .tracking(4)
                             .foregroundStyle(.orange)
-                        Text("Set the next work block before focus begins")
+                        Text("Start now or save a plan")
                             .font(.title2.bold())
                             .foregroundStyle(.white)
                         Text(model.planGateMessage)
@@ -3666,10 +3669,29 @@ struct PlanningGateOverlayView: View {
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.68))
                             .monospacedDigit()
-                        Button("1-minute break") {
-                            model.takeOverlayBreak(minutes: 1)
+                        HStack(spacing: 10) {
+                            if available > 0 {
+                                Button(available == 1 ? "Start 1 unplanned cycle" : "Start \(available) unplanned cycles") {
+                                    model.startUnplannedWork(cycles: available)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(model.isStartingUnplannedWork)
+                                if available > 1 {
+                                    Button("Just 1 cycle") { model.startUnplannedWork(cycles: 1) }
+                                        .disabled(model.isStartingUnplannedWork)
+                                }
+                            }
+                            Button("1-minute break") { model.takeOverlayBreak(minutes: 1) }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
+                        if let issue = model.unplannedWorkIssue {
+                            Text(issue).font(.caption).foregroundStyle(.orange)
+                        } else if status != nil {
+                            Text(remaining > 0
+                                 ? "\(remaining) unplanned \(remaining == 1 ? "cycle" : "cycles") left in this 6-hour block. Regular screen breaks still apply."
+                                 : "No unplanned cycles left in this 6-hour block.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     DashboardView()
                         .environmentObject(model)
@@ -3686,7 +3708,7 @@ struct PlanningGateOverlayView: View {
                         .font(.system(size: 48))
                         .foregroundStyle(.orange)
                     Text("Plan required").font(.largeTitle.bold())
-                    Text("Complete and save Today on the main display.")
+                    Text("Start unplanned work or save Today on the main display.")
                         .foregroundStyle(.secondary)
                 }
                 .foregroundStyle(.white)

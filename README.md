@@ -43,9 +43,13 @@ Today, Tomorrow, and Agenda start without default tasks or reserved hours.
 With **Enable No Plan Block** on, save at least one unfinished scheduled work
 task in the active block: Morning (06:00–12:00), Afternoon (12:00–18:00),
 Evening (18:00–21:30), or Late Night (21:30–23:00), in Asia/Dhaka. Untimed
-tasks and Rest alone do not unlock work. The regular five-minute screen break
-does not depend on this setting. Existing user tasks and historical snapshots
-are preserved when legacy defaults are retired.
+tasks and Rest alone do not unlock work. To start immediately, use up to
+three unplanned cycles per six-hour Dhaka block. Choose one cycle or start all
+available cycles in a row. This starts in the current wall-clock cycle and
+keeps the five-minute breaks. Allowances reset at 06:00, 12:00 and 18:00
+during planning hours, and survive app restarts. No plan is saved.
+Existing user tasks and historical snapshots are preserved when legacy defaults
+are retired.
 
 ## Native AI assistant
 

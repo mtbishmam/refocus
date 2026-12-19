@@ -1070,18 +1070,12 @@ actor VaultWorker {
         try store.recordScreenBreakSkip(id: id, at: date)
     }
 
-    func unplannedWorkReleaseCount(at date: Date) throws -> Int {
-        try store.unplannedWorkReleaseCount(at: date)
+    func unplannedWorkStatus(at date: Date) throws -> UnplannedWorkStatus {
+        try store.unplannedWorkStatus(at: date)
     }
 
-    func activeUnplannedWorkReleaseEnd(at date: Date) throws -> Date? {
-        try store.activeUnplannedWorkReleaseEnd(at: date)
-    }
-
-    func recordUnplannedWorkRelease(
-        id: String, at date: Date
-    ) throws -> UnplannedWorkReleaseResult {
-        try store.recordUnplannedWorkRelease(id: id, at: date)
+    func reserveUnplannedWork(cycles: Int, at date: Date) throws -> UnplannedWorkStatus {
+        try store.reserveUnplannedWork(cycles: cycles, at: date)
     }
 
     func loadReminders() throws -> [ReminderDefinition] {
