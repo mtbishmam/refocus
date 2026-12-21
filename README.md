@@ -44,10 +44,11 @@ With **Enable No Plan Block** on, save at least one unfinished scheduled work
 task in the active block: Morning (06:00–12:00), Afternoon (12:00–18:00),
 Evening (18:00–21:30), or Late Night (21:30–23:00), in Asia/Dhaka. Untimed
 tasks and Rest alone do not unlock work. To start immediately, use up to
-three unplanned cycles per six-hour Dhaka block. Choose one cycle or start all
-available cycles in a row. This starts in the current wall-clock cycle and
-keeps the five-minute breaks. Allowances reset at 06:00, 12:00 and 18:00
-during planning hours, and survive app restarts. No plan is saved.
+three unplanned cycles per six-hour Dhaka block. Each use asks what you will
+work on and logs the answer under that cycle's start time in Today. It unlocks
+only the current wall-clock cycle and keeps the five-minute break. Allowances
+reset at 06:00, 12:00 and 18:00 during planning hours and survive app restarts.
+The intention is not a scheduled task or saved plan.
 Existing user tasks and historical snapshots are preserved when legacy defaults
 are retired.
 

@@ -2321,7 +2321,7 @@ do {
         let morningCappedCount = try store.recordScreenBreakSkip(id: "morning-4", at: morning.addingTimeInterval(90 * 60))
         try expect(morningCappedCount == 3, "Morning block did not enforce its independent three-skip cap")
     }
-    try check("No-plan work releases are durable and scoped to six-hour blocks") {
+    try check("One intention unlocks one cycle, with at most three per six-hour block") {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("refocus-unplanned-work-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -2340,44 +2340,54 @@ do {
         try expect(UnplannedWorkAllowance.blockIndex(at: evening, calendar: calendar) == 3, "18:00 boundary was misclassified")
 
         let start = afternoon.addingTimeInterval(7 * 60)
+        do {
+            _ = try store.recordUnplannedWork(intention: "  \n ", at: start)
+            throw CheckFailure.failed("A blank intention unlocked work")
+        } catch is RefocusStoreError {}
+        let before = try store.unplannedWorkStatus(at: start)
+        try expect(before.used == 0 && before.intentions.isEmpty, "A blank intention spent a cycle")
+
+        let secondStart = try date("2026-09-14 14:00:00")
+        let thirdStart = try date("2026-09-14 14:30:00")
         let end = try date("2026-09-14 15:00:00")
-        let run = try store.reserveUnplannedWork(cycles: 3, at: start)
-        let retry = try store.reserveUnplannedWork(cycles: 3, at: start.addingTimeInterval(1))
-        try expect(run.used == 3 && run.activeUntil == end, "Three consecutive cycles did not start immediately from the current cycle")
-        try expect(retry == run, "Retry counted the same run twice")
+        let first = try store.recordUnplannedWork(intention: "  Draft the introduction ", at: start)
+        let retry = try store.recordUnplannedWork(intention: "Do not overwrite the first answer", at: start.addingTimeInterval(1))
+        try expect(first.used == 1 && first.activeUntil == secondStart && retry == first,
+                   "One click did not grant exactly one cycle idempotently")
+        try expect(first.intentions.first?.text == "Draft the introduction" && first.intentions.first?.cycleStart == afternoon,
+                   "Today did not retain the intention at the wall-clock cycle start")
         let reopened = try RefocusStore(databaseURL: databaseURL, calendar: calendar)
-        for time in ["13:55:00", "14:00:00", "14:30:00"] {
-            let instant = try date("2026-09-14 \(time)")
-            let status = try reopened.unplannedWorkStatus(at: instant)
-            try expect(status == run, "The active run did not survive the break boundary or restart")
-        }
-        let denied = try reopened.reserveUnplannedWork(cycles: 1, at: end)
-        try expect(denied.used == 3 && denied.activeUntil == nil, "A fourth cycle was allowed")
-        let afternoonStatus = try reopened.unplannedWorkStatus(at: afternoonEnd)
-        let eveningStatus = try reopened.unplannedWorkStatus(at: evening)
-        try expect(afternoonStatus.used == 3 && eveningStatus.used == 0, "Usage did not reset at 18:00")
+        let restored = try reopened.unplannedWorkStatus(at: start.addingTimeInterval(60))
+        try expect(restored == first, "The grant or intention did not survive reopening")
+        let between = try reopened.unplannedWorkStatus(at: secondStart)
+        try expect(between.used == 1 && between.activeUntil == nil, "A second cycle started without its own intention")
+        _ = try reopened.recordUnplannedWork(intention: "Check the citations", at: secondStart)
+        _ = try reopened.recordUnplannedWork(intention: "Rewrite the conclusion", at: thirdStart)
+        let denied = try reopened.recordUnplannedWork(intention: "Fourth cycle", at: end)
+        try expect(denied.used == 3 && denied.activeUntil == nil && denied.intentions.count == 3,
+                   "A fourth cycle opened or appeared in Today")
+        let tasks = try reopened.tasks(on: start)
+        let savedPlan = try reopened.loadPlan(date: start)
+        try expect(tasks.isEmpty && savedPlan?.initialSegments.isEmpty != false,
+                   "An intention was treated as a scheduled task or saved plan")
 
         let lateMorning = try date("2026-09-14 11:50:00")
-        let morningRun = try store.reserveUnplannedWork(cycles: 3, at: lateMorning)
-        try expect(morningRun.used == 1 && morningRun.activeUntil == noon, "A run reserved part of the next six-hour block")
-        let followingDayNoon = try date("2026-09-15 12:00:00")
-        let newAfternoon = try reopened.unplannedWorkStatus(at: followingDayNoon)
-        try expect(newAfternoon.used == 0 && newAfternoon.activeUntil == nil, "Yesterday’s afternoon allowance carried over")
+        let morningRun = try store.recordUnplannedWork(intention: "Read notes", at: lateMorning)
+        let eveningStatus = try reopened.unplannedWorkStatus(at: evening)
+        let afternoonStatus = try reopened.unplannedWorkStatus(at: afternoonEnd)
+        try expect(morningRun.used == 1 && morningRun.activeUntil == noon, "A grant crossed its six-hour boundary")
+        try expect(afternoonStatus.used == 3 && eveningStatus.used == 0 && eveningStatus.intentions.count == 4,
+                   "The quota did not reset at 18:00 or Today lost earlier intentions")
+        let nextDay = try date("2026-09-15 12:00:00")
+        let newAfternoon = try reopened.unplannedWorkStatus(at: nextDay)
+        try expect(newAfternoon.used == 0 && newAfternoon.intentions.isEmpty, "Yesterday’s data carried into Today")
 
         let duringBreak = try date("2026-09-14 18:26:00")
-        let nextFocus = try date("2026-09-14 18:30:00")
-        let afterSingle = try date("2026-09-14 19:00:00")
-        let cannotStart = try store.reserveUnplannedWork(cycles: 3, at: duringBreak)
-        let single = try store.reserveUnplannedWork(cycles: 1, at: nextFocus)
-        let continued = try store.reserveUnplannedWork(cycles: 2, at: afterSingle)
-        try expect(cannotStart.used == 0 && cannotStart.activeUntil == nil, "Unplanned work could be started during a screen break")
-        try expect(single.used == 1 && single.activeUntil == afterSingle, "Starting once spent more than one cycle")
-        try expect(continued.used == 3 && continued.activeUntil == afterSingle.addingTimeInterval(3600),
-                   "The evening quota could not be used in separate runs")
-        let lateStart = try date("2026-09-15 22:30:00")
+        let cannotStart = try store.recordUnplannedWork(intention: "Not during the break", at: duringBreak)
+        try expect(cannotStart.used == 0 && cannotStart.activeUntil == nil, "Unplanned work could start during a screen break")
         let gateEnd = try date("2026-09-15 23:00:00")
-        let lateRun = try store.reserveUnplannedWork(cycles: 3, at: lateStart)
-        try expect(lateRun.used == 1 && lateRun.activeUntil == gateEnd, "A run reserved cycles outside planning hours")
+        let afterGate = try store.recordUnplannedWork(intention: "Not during the cutoff", at: gateEnd)
+        try expect(afterGate.used == 0 && afterGate.activeUntil == nil, "Quota changed outside planning hours")
 
         let breakStart = try date("2026-09-14 17:21:00")
         let screenBreakStart = try date("2026-09-14 17:25:00")

@@ -94,19 +94,16 @@ public enum UnplannedWorkAllowance {
         return min(3, max(0, minute / 360))
     }
 
-    /// Work starts now, in the existing wall-clock cycle. Do not reserve into
-    /// the next quota window or reserve time that has no planning gate.
-    public static func availableCycleStarts(
+    /// Each intention releases just the current focus cycle.
+    public static func eligibleCycleStart(
         at date: Date, used: Int, calendar: Calendar = WallClock.dhakaCalendar()
-    ) -> [Date] {
+    ) -> Date? {
         let clock = WallClock(calendar: calendar)
         let snapshot = clock.snapshot(at: date)
         let minute = clock.minuteOfDay(for: snapshot.cycleStart)
-        guard snapshot.phase == .focus,
-              minute >= PlanningSegment.morning.startMinute, minute < PlanningSegment.lateNight.endMinute else { return [] }
-        let endMinute = min((blockIndex(at: date, calendar: calendar) + 1) * 360, PlanningSegment.lateNight.endMinute)
-        let count = min(max(0, maximumCycles - used), (endMinute - minute) / 30)
-        return (0..<count).map { snapshot.cycleStart.addingTimeInterval(Double($0) * cycleSeconds) }
+        guard used < maximumCycles, snapshot.phase == .focus,
+              minute >= PlanningSegment.morning.startMinute, minute < PlanningSegment.lateNight.endMinute else { return nil }
+        return snapshot.cycleStart
     }
 }
 
@@ -158,13 +155,23 @@ public enum TemporaryBreakPolicy {
     }
 }
 
+public struct UnplannedWorkIntention: Equatable, Sendable, Identifiable {
+    public let cycleStart: Date
+    public let text: String
+    public var id: Date { cycleStart }
+    public var startMinute: Int { WallClock().minuteOfDay(for: cycleStart) }
+}
+
 public struct UnplannedWorkStatus: Equatable, Sendable {
     public let used: Int
     public let activeUntil: Date?
 
-    public init(used: Int, activeUntil: Date?) {
+    public let intentions: [UnplannedWorkIntention]
+
+    public init(used: Int, activeUntil: Date?, intentions: [UnplannedWorkIntention] = []) {
         self.used = used
         self.activeUntil = activeUntil
+        self.intentions = intentions
     }
 }
 

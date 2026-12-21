@@ -1074,8 +1074,8 @@ actor VaultWorker {
         try store.unplannedWorkStatus(at: date)
     }
 
-    func reserveUnplannedWork(cycles: Int, at date: Date) throws -> UnplannedWorkStatus {
-        try store.reserveUnplannedWork(cycles: cycles, at: date)
+    func recordUnplannedWork(intention: String, at date: Date) throws -> UnplannedWorkStatus {
+        try store.recordUnplannedWork(intention: intention, at: date)
     }
 
     func loadReminders() throws -> [ReminderDefinition] {

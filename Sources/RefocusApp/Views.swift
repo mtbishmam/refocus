@@ -1264,6 +1264,31 @@ private struct PlanningBlockHeader: View {
     }
 }
 
+private struct UnplannedIntentionRows: View {
+    @EnvironmentObject private var model: AppModel
+    let segment: PlanningSegment
+
+    var body: some View {
+        let intentions = model.unplannedWorkStatus?.intentions ?? []
+        ForEach(intentions.filter { (segment.startMinute..<segment.endMinute).contains($0.startMinute) }) { entry in
+            let start = entry.startMinute
+            VStack(alignment: .leading, spacing: 4) {
+                Label(
+                    "\(MarkdownPlanCodec.time(start))–\(MarkdownPlanCodec.time(start + 30)) · Unplanned intention",
+                    systemImage: "bolt"
+                )
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                Text(entry.text).textSelection(.enabled)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
+
 private struct TaskVisibilityMenu: View {
     @Binding var showUser: Bool
     @Binding var showPredefined: Bool
@@ -1344,7 +1369,7 @@ struct PlanEditorView: View {
             }
             .padding()
 
-            if model.tasks.isEmpty {
+            if model.tasks.isEmpty && model.unplannedWorkStatus?.intentions.isEmpty != false {
                 ContentUnavailableView(
                     "Today has not been planned",
                     systemImage: "calendar.badge.exclamationmark",
@@ -1356,7 +1381,7 @@ struct PlanEditorView: View {
                         && (!model.hideCompleted || !$0.isComplete)
                 }
                 ScrollView {
-                    if visibleTasks.isEmpty {
+                    if visibleTasks.isEmpty && model.unplannedWorkStatus?.intentions.isEmpty != false {
                         FilteredTasksEmptyState {
                             showUserTasks = true
                             showPredefinedBlocks = true
@@ -1418,6 +1443,7 @@ struct PlanEditorView: View {
                                 PlanningBlockHeader(segment: segment, taskCount: segmentTasks.count) {
                                     model.addTask(in: segment)
                                 }
+                                UnplannedIntentionRows(segment: segment)
                                 ForEach(Array(segmentTasks.enumerated()), id: \.element.id) { index, task in
                                     TimelineInsertionControl { model.insertTask(before: task.id) }
                                     TaskEditorRow(task: taskBinding(for: task), cyclesChanged: { oldCycles in
@@ -1854,7 +1880,7 @@ private struct SavedPlanView: View {
                     taskVisible($0, showUser: showUserTasks, showPredefined: showPredefinedBlocks, showFixed: showFixedBlocks)
                         && (!model.hideCompleted || !$0.isComplete)
                 }
-                if visibleTasks.isEmpty && !model.tasks.isEmpty {
+                if visibleTasks.isEmpty && !model.tasks.isEmpty && model.unplannedWorkStatus?.intentions.isEmpty != false {
                     FilteredTasksEmptyState {
                         showUserTasks = true
                         showPredefinedBlocks = true
@@ -1883,6 +1909,7 @@ private struct SavedPlanView: View {
                     ForEach(PlanningSegment.allCases, id: \.self) { segment in
                         let segmentTasks = visibleTasks.filter { $0.hasScheduledTime && !isMidnightTask($0) && planningSegment(for: $0) == segment }
                         PlanningBlockHeader(segment: segment, taskCount: segmentTasks.count)
+                        UnplannedIntentionRows(segment: segment)
                         ForEach(Array(segmentTasks.enumerated()), id: \.element.id) { index, task in
                             TimelineInsertionControl { model.insertTask(before: task.id) }
                             SavedTaskCard(task: task, isCurrent: task.id == model.executionTask?.id)
@@ -3457,12 +3484,14 @@ struct BreakOverlayView: View {
 
 private struct ScreenBreakAnswerField: NSViewRepresentable {
     @Binding var text: String
+    var placeholder = "Name the one thing you want to make progress on"
+    var accessibilityLabel = "What is the one thing today?"
     var submit: (String) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
         let field = AnswerTextField(string: text)
-        field.placeholderString = "Name the one thing you want to make progress on"
-        field.setAccessibilityLabel("What is the one thing today?")
+        field.placeholderString = placeholder
+        field.setAccessibilityLabel(accessibilityLabel)
         field.font = .systemFont(ofSize: 18)
         field.isBordered = false
         field.drawsBackground = false
@@ -3644,13 +3673,16 @@ struct PlanningGateOverlayView: View {
     @EnvironmentObject private var model: AppModel
     let isPrimary: Bool
     @ObservedObject var clock: ClockDisplay
+    @State private var askingIntention = false
+    @State private var intentionDraft = ""
+    private let intentionQuestion = "What will you work on?"
 
     var body: some View {
         let clockSnapshot = clock.snapshot
         let currentTime = clockSnapshot.phaseEnd.addingTimeInterval(-TimeInterval(clockSnapshot.secondsRemaining))
         let status = model.unplannedWorkStatus
         let remaining = status.map { max(0, UnplannedWorkAllowance.maximumCycles - $0.used) } ?? 0
-        let available = status.map { UnplannedWorkAllowance.availableCycleStarts(at: currentTime, used: $0.used).count } ?? 0
+        let available = status.flatMap { UnplannedWorkAllowance.eligibleCycleStart(at: currentTime, used: $0.used) } != nil
         ZStack {
             Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea()
             if isPrimary {
@@ -3669,27 +3701,43 @@ struct PlanningGateOverlayView: View {
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.68))
                             .monospacedDigit()
-                        HStack(spacing: 10) {
-                            if available > 0 {
-                                Button(available == 1 ? "Start 1 unplanned cycle" : "Start \(available) unplanned cycles") {
-                                    model.startUnplannedWork(cycles: available)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(model.isStartingUnplannedWork)
-                                if available > 1 {
-                                    Button("Just 1 cycle") { model.startUnplannedWork(cycles: 1) }
+                        if askingIntention && available {
+                            VStack(spacing: 8) {
+                                Text(intentionQuestion).font(.headline)
+                                HStack(spacing: 10) {
+                                    ScreenBreakAnswerField(
+                                        text: $intentionDraft, placeholder: "e.g. Draft the introduction",
+                                        accessibilityLabel: intentionQuestion,
+                                        submit: model.startUnplannedWork
+                                    )
+                                    .frame(width: 300, height: 28)
+                                    .padding(.horizontal, 8)
+                                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                                    Button("Log & Start") { model.startUnplannedWork(intention: intentionDraft) }
+                                        .buttonStyle(.borderedProminent)
+                                        .disabled(model.isStartingUnplannedWork || intentionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    Button("Cancel") { askingIntention = false }
                                         .disabled(model.isStartingUnplannedWork)
                                 }
                             }
-                            Button("1-minute break") { model.takeOverlayBreak(minutes: 1) }
+                        } else {
+                            HStack(spacing: 10) {
+                                if status != nil {
+                                    Button("Start without a plan · \(remaining) left this block") {
+                                        askingIntention = true
+                                        model.focusUnplannedWorkPrompt()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(!available || model.isStartingUnplannedWork)
+                                }
+                                Button("1-minute break") { model.takeOverlayBreak(minutes: 1) }
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
                         if let issue = model.unplannedWorkIssue {
                             Text(issue).font(.caption).foregroundStyle(.orange)
-                        } else if status != nil {
-                            Text(remaining > 0
-                                 ? "\(remaining) unplanned \(remaining == 1 ? "cycle" : "cycles") left in this 6-hour block. Regular screen breaks still apply."
-                                 : "No unplanned cycles left in this 6-hour block.")
+                        } else if askingIntention && available {
+                            Text("This uses one of your \(remaining) remaining cycles. Regular screen breaks still apply.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -3824,7 +3872,7 @@ private struct TodayPlanPanel: View {
                         in: RoundedRectangle(cornerRadius: 10)
                     )
                 }
-                if model.executionTasks.isEmpty {
+                if model.executionTasks.isEmpty && model.unplannedWorkStatus?.intentions.isEmpty != false {
                     Text("Today has not been planned.").font(.headline)
                     Text("Work is locked. Schedule a task in this block and save Today first.")
                         .foregroundStyle(.secondary)
@@ -3870,6 +3918,7 @@ private struct TodayPlanPanel: View {
                         PlanningBlockHeader(segment: segment, taskCount: segmentTasks.count) {
                             model.addTask(in: segment)
                         }
+                        UnplannedIntentionRows(segment: segment)
                         ForEach(segmentTasks) { task in
                             TaskEditorRow(
                                 task: taskBinding(for: task),
@@ -3918,6 +3967,7 @@ private struct TodayPlanPanel: View {
                     ForEach(PlanningSegment.allCases, id: \.self) { segment in
                         let segmentTasks = visibleTasks.filter { $0.hasScheduledTime && !isMidnightTask($0) && planningSegment(for: $0) == segment }
                         PlanningBlockHeader(segment: segment, taskCount: segmentTasks.count)
+                        UnplannedIntentionRows(segment: segment)
                         ForEach(segmentTasks) { task in
                             let isCurrent = task.id == model.currentTask?.id
                             BreakTaskRow(

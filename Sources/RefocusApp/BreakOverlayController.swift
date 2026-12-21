@@ -65,6 +65,12 @@ final class BreakOverlayController {
         show(model: model, mode: .planningGate)
     }
 
+    func focusPlanningPrompt() {
+        guard mode == .planningGate else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        panels.first?.makeKeyAndOrderFront(nil)
+    }
+
     func showBreak(model: AppModel) {
         guard model.screenBreakGate != nil else { return }
         show(model: model, mode: .screenBreak)

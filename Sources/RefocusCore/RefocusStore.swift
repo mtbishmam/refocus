@@ -1004,43 +1004,46 @@ public final class RefocusStore: @unchecked Sendable {
     }
 
     public func unplannedWorkStatus(at date: Date) throws -> UnplannedWorkStatus {
-        let day = dayKey(date)
+        let current = WallClock(calendar: calendar).snapshot(at: date).cycleStart
         let block = UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar)
         var used = 0
-        var reserved: Set<Date> = []
+        var intentions: [UnplannedWorkIntention] = []
         try query(
-            "SELECT release_id, started_at FROM unplanned_work_releases WHERE day = ? AND block_index = ?",
-            [.text(day), .integer(block)]
+            """
+            SELECT block_index, started_at, intention FROM unplanned_work_releases
+            WHERE day = ? ORDER BY started_at
+            """,
+            [.text(dayKey(date))]
         ) { row in
-            used += 1
-            // Legacy click-timed releases still count if present but are not
-            // treated as reservations under the new wall-clock policy.
-            if row.text(0)?.hasPrefix("cycle-v2:") == true {
-                reserved.insert(Date(timeIntervalSince1970: row.double(1)))
+            if row.int(0) == block { used += 1 }
+            if let text = row.text(2), !text.isEmpty {
+                intentions.append(.init(cycleStart: Date(timeIntervalSince1970: row.double(1)), text: text))
             }
         }
-        let current = WallClock(calendar: calendar).snapshot(at: date).cycleStart
-        var end = current
-        while reserved.contains(end) { end = end.addingTimeInterval(UnplannedWorkAllowance.cycleSeconds) }
-        return UnplannedWorkStatus(used: used, activeUntil: end > current ? end : nil)
+        let activeUntil = intentions.contains { $0.cycleStart == current }
+            ? current.addingTimeInterval(UnplannedWorkAllowance.cycleSeconds) : nil
+        return UnplannedWorkStatus(used: used, activeUntil: activeUntil, intentions: intentions)
     }
 
-    /// A run reserves consecutive wall-clock focus cycles in one commit. A
-    /// second click during that run returns its existing reservation.
-    public func reserveUnplannedWork(cycles: Int, at date: Date) throws -> UnplannedWorkStatus {
+    /// Log the intention and spend exactly one cycle atomically. Retrying the
+    /// same cycle neither charges a second use nor overwrites the first text.
+    public func recordUnplannedWork(intention: String, at date: Date) throws -> UnplannedWorkStatus {
+        let clean = intention.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw RefocusStoreError.corrupt("unplanned work needs an intention") }
         try transaction {
             let status = try unplannedWorkStatus(at: date)
-            guard status.activeUntil == nil, cycles > 0 else { return }
-            let starts = UnplannedWorkAllowance.availableCycleStarts(at: date, used: status.used, calendar: calendar)
-            let day = dayKey(date)
-            let block = UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar)
-            for start in starts.prefix(cycles) {
-                let epoch = start.timeIntervalSince1970
-                try execute(
-                    "INSERT OR IGNORE INTO unplanned_work_releases(day, block_index, release_id, started_at) VALUES(?, ?, ?, ?)",
-                    [.text(day), .integer(block), .text("cycle-v2:\(Int64(epoch))"), .double(epoch)]
-                )
-            }
+            guard status.activeUntil == nil,
+                  let start = UnplannedWorkAllowance.eligibleCycleStart(at: date, used: status.used, calendar: calendar)
+            else { return }
+            let epoch = start.timeIntervalSince1970
+            try execute(
+                """
+                INSERT OR IGNORE INTO unplanned_work_releases(day, block_index, release_id, started_at, intention)
+                VALUES(?, ?, ?, ?, ?)
+                """,
+                [.text(dayKey(date)), .integer(UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar)),
+                 .text("intention-v3:\(Int64(epoch))"), .double(epoch), .text(clean)]
+            )
         }
         return try unplannedWorkStatus(at: date)
     }
@@ -1525,7 +1528,7 @@ public final class RefocusStore: @unchecked Sendable {
             CREATE INDEX IF NOT EXISTS screen_break_skips_day ON screen_break_skips(day);
             CREATE TABLE IF NOT EXISTS unplanned_work_releases(
               day TEXT NOT NULL, block_index INTEGER NOT NULL,
-              release_id TEXT NOT NULL, started_at REAL NOT NULL,
+              release_id TEXT NOT NULL, started_at REAL NOT NULL, intention TEXT,
               PRIMARY KEY(day, block_index, release_id)
             );
             CREATE INDEX IF NOT EXISTS unplanned_work_releases_block
@@ -1573,6 +1576,9 @@ public final class RefocusStore: @unchecked Sendable {
             );
             """
         )
+        if try scalar("SELECT COUNT(*) FROM pragma_table_info('unplanned_work_releases') WHERE name = 'intention'") == "0" {
+            try execute("ALTER TABLE unplanned_work_releases ADD COLUMN intention TEXT")
+        }
         try seedDefaultReminders()
     }
 

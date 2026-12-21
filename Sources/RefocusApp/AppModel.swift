@@ -1167,13 +1167,19 @@ final class AppModel: ObservableObject {
         unplannedWorkStatus?.activeUntil.map { now < $0 } ?? false
     }
 
-    func startUnplannedWork(cycles: Int) {
+    func focusUnplannedWorkPrompt() {
+        overlayController.focusPlanningPrompt()
+    }
+
+    func startUnplannedWork(intention: String) {
         guard let worker, overlayController.mode == .planningGate,
               isPlanningGateRequired, !isStartingUnplannedWork else { return }
+        let clean = intention.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
         let start = Date()
         let key = Self.unplannedWorkQuotaKey(at: start)
         guard key == unplannedWorkQuotaKey, let status = unplannedWorkStatus,
-              !UnplannedWorkAllowance.availableCycleStarts(at: start, used: status.used).isEmpty else {
+              UnplannedWorkAllowance.eligibleCycleStart(at: start, used: status.used) != nil else {
             tick(at: start)
             return
         }
@@ -1183,7 +1189,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             defer { isStartingUnplannedWork = false }
             do {
-                let reserved = try await worker.reserveUnplannedWork(cycles: cycles, at: start)
+                let reserved = try await worker.recordUnplannedWork(intention: clean, at: start)
                 tick()
                 guard unplannedWorkQuotaKey == key else { return }
                 unplannedWorkStatus = reserved

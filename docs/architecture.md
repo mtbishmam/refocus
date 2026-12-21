@@ -89,13 +89,14 @@ Screen-saver-level panels join all Spaces, reassert
 themselves after active-Space changes, and remain above full-screen apps.
 
 The independent No Plan Block requires one valid remaining scheduled work
-task saved for the active planning block, or an explicit unplanned-work run.
-It is on by default. The overlay can reserve one or up to three consecutive
-half-hour cycles from the current focus phase, capped by the remaining local
-six-hour allowance, its boundary, and the 23:00 gate cutoff. Reservations are
-recorded atomically in local SQLite before unlocking; they survive restarts,
-do not create a task or plan snapshot, and never bypass periodic screen breaks
-or Rest. The one-minute pause remains separate. The task-store
+task saved for the active planning block, or an unplanned-work intention for
+the current cycle. It is on by default. The overlay asks separately before
+each of at most three unplanned cycles per six-hour block within planning
+hours. Local SQLite records the intention and spends the allowance atomically;
+the answer appears under the corresponding time block in Today but does not
+create a task or plan snapshot. A restart does not restore spent allowance.
+The regular screen breaks, Rest, and separate one-minute pause are unchanged.
+The task-store
 migration retires system-tagged defaults from the current Dhaka date onward,
 including defaults pulled from older clients. It leaves prior dates and
 immutable snapshots intact.
