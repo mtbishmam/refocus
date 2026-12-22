@@ -1042,10 +1042,31 @@ public final class RefocusStore: @unchecked Sendable {
                 VALUES(?, ?, ?, ?, ?)
                 """,
                 [.text(dayKey(date)), .integer(UnplannedWorkAllowance.blockIndex(at: date, calendar: calendar)),
-                 .text("intention-v3:\(Int64(epoch))"), .double(epoch), .text(clean)]
+                 .text(unplannedIntentionID(for: start)), .double(epoch), .text(clean)]
             )
         }
         return try unplannedWorkStatus(at: date)
+    }
+
+    public func renameUnplannedWork(cycleStart: Date, to name: String) throws -> UnplannedWorkIntention {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw RefocusStoreError.corrupt("an unplanned work name cannot be blank") }
+        let key: [SQLiteValue] = [
+            .text(dayKey(cycleStart)), .integer(UnplannedWorkAllowance.blockIndex(at: cycleStart, calendar: calendar)),
+            .text(unplannedIntentionID(for: cycleStart)), .double(cycleStart.timeIntervalSince1970),
+        ]
+        let whereClause = "WHERE day = ? AND block_index = ? AND release_id = ? AND started_at = ? AND intention IS NOT NULL"
+        try transaction {
+            try execute("UPDATE unplanned_work_releases SET intention = ? \(whereClause)", [.text(clean)] + key)
+            guard try scalar("SELECT intention FROM unplanned_work_releases \(whereClause)", key) == clean else {
+                throw RefocusStoreError.corrupt("the unplanned work entry could not be found")
+            }
+        }
+        return UnplannedWorkIntention(cycleStart: cycleStart, text: clean)
+    }
+
+    private func unplannedIntentionID(for cycleStart: Date) -> String {
+        "intention-v3:\(Int64(cycleStart.timeIntervalSince1970))"
     }
 
     public func reminders() throws -> [ReminderDefinition] {

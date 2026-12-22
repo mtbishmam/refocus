@@ -1271,8 +1271,23 @@ private struct UnplannedIntentionRows: View {
     var body: some View {
         let intentions = model.unplannedWorkStatus?.intentions ?? []
         ForEach(intentions.filter { (segment.startMinute..<segment.endMinute).contains($0.startMinute) }) { entry in
-            let start = entry.startMinute
-            VStack(alignment: .leading, spacing: 4) {
+            UnplannedIntentionRow(entry: entry)
+        }
+    }
+}
+
+private struct UnplannedIntentionRow: View {
+    @EnvironmentObject private var model: AppModel
+    let entry: UnplannedWorkIntention
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var saving = false
+    @State private var issue: String?
+
+    var body: some View {
+        let start = entry.startMinute
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
                 Label(
                     "\(MarkdownPlanCodec.time(start))–\(MarkdownPlanCodec.time(start + 30)) · Unplanned intention",
                     systemImage: "bolt"
@@ -1280,11 +1295,57 @@ private struct UnplannedIntentionRows: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+                Spacer()
+                if !editing {
+                    Button("Rename") {
+                        draft = entry.text
+                        issue = nil
+                        editing = true
+                        model.focusUnplannedWorkPrompt()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            if editing {
+                HStack {
+                    ScreenBreakAnswerField(
+                        text: $draft, placeholder: "Unplanned work name",
+                        accessibilityLabel: "Unplanned work name", submit: save
+                    )
+                    .frame(height: 26)
+                    .padding(.horizontal, 6)
+                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+                    Button(saving ? "Saving…" : "Save") { save(draft) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(saving || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Cancel") { editing = false; issue = nil }
+                        .disabled(saving)
+                }
+                if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+            } else {
                 Text(entry.text).textSelection(.enabled)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func save(_ value: String) {
+        let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !saving, !clean.isEmpty else { return }
+        guard clean != entry.text else { editing = false; return }
+        saving = true
+        issue = nil
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                try await model.renameUnplannedWork(entry, to: clean)
+                editing = false
+            } catch {
+                issue = "Could not rename this entry: \(error.localizedDescription)"
+            }
         }
     }
 }
@@ -3692,7 +3753,7 @@ struct PlanningGateOverlayView: View {
                             .font(.system(size: 18, weight: .heavy, design: .rounded))
                             .tracking(4)
                             .foregroundStyle(.orange)
-                        Text("Start now or save a plan")
+                        Text(status != nil && remaining == 0 ? "Save a plan to keep working" : "Start now or save a plan")
                             .font(.title2.bold())
                             .foregroundStyle(.white)
                         Text(model.planGateMessage)
@@ -3717,6 +3778,8 @@ struct PlanningGateOverlayView: View {
                                         .buttonStyle(.borderedProminent)
                                         .disabled(model.isStartingUnplannedWork || intentionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                                     Button("Cancel") { askingIntention = false }
+                                        .disabled(model.isStartingUnplannedWork)
+                                    Button("1-minute break") { model.takeOverlayBreak(minutes: 1) }
                                         .disabled(model.isStartingUnplannedWork)
                                 }
                             }

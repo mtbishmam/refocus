@@ -2366,6 +2366,17 @@ do {
         let denied = try reopened.recordUnplannedWork(intention: "Fourth cycle", at: end)
         try expect(denied.used == 3 && denied.activeUntil == nil && denied.intentions.count == 3,
                    "A fourth cycle opened or appeared in Today")
+        let renamed = try reopened.renameUnplannedWork(cycleStart: afternoon, to: "  Revise the opening  ")
+        let afterRename = try RefocusStore(databaseURL: databaseURL, calendar: calendar).unplannedWorkStatus(at: end)
+        try expect(renamed.text == "Revise the opening" && afterRename.intentions.first == renamed,
+                   "The edited name was not saved at the original time")
+        try expect(afterRename.used == denied.used && afterRename.activeUntil == denied.activeUntil
+                   && Array(afterRename.intentions.dropFirst()) == Array(denied.intentions.dropFirst()),
+                   "Renaming changed the allowance, release, or another entry")
+        do {
+            _ = try reopened.renameUnplannedWork(cycleStart: afternoon, to: " ")
+            throw CheckFailure.failed("A blank rename was saved")
+        } catch is RefocusStoreError {}
         let tasks = try reopened.tasks(on: start)
         let savedPlan = try reopened.loadPlan(date: start)
         try expect(tasks.isEmpty && savedPlan?.initialSegments.isEmpty != false,
@@ -2388,6 +2399,28 @@ do {
         let gateEnd = try date("2026-09-15 23:00:00")
         let afterGate = try store.recordUnplannedWork(intention: "Not during the cutoff", at: gateEnd)
         try expect(afterGate.used == 0 && afterGate.activeUntil == nil, "Quota changed outside planning hours")
+
+        let clock = WallClock(calendar: calendar)
+        let focusPause = TemporaryBreakPolicy.planningPauseEnd(
+            startedAt: end, clock: clock.snapshot(at: end),
+            hasPendingScreenBreak: false, handledCycleStart: nil
+        )
+        try expect(afterRename.used == 3 && focusPause == end.addingTimeInterval(60),
+                   "The one-minute pause was blocked by exhausted work allowance")
+        let handledBreakTime = try date("2026-09-14 14:29:30")
+        let handledClock = clock.snapshot(at: handledBreakTime)
+        try expect(TemporaryBreakPolicy.planningPauseEnd(
+            startedAt: handledBreakTime, clock: handledClock,
+            hasPendingScreenBreak: false, handledCycleStart: handledClock.cycleStart
+        ) == handledBreakTime.addingTimeInterval(60), "A handled periodic break blocked the planning pause")
+        try expect(TemporaryBreakPolicy.planningPauseEnd(
+            startedAt: handledBreakTime, clock: handledClock,
+            hasPendingScreenBreak: false, handledCycleStart: nil
+        ) == nil, "The planning pause bypassed a due periodic break")
+        try expect(TemporaryBreakPolicy.planningPauseEnd(
+            startedAt: end, clock: clock.snapshot(at: end),
+            hasPendingScreenBreak: true, handledCycleStart: handledClock.cycleStart
+        ) == nil, "The planning pause bypassed a pending late screen break")
 
         let breakStart = try date("2026-09-14 17:21:00")
         let screenBreakStart = try date("2026-09-14 17:25:00")

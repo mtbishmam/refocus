@@ -144,6 +144,18 @@ public enum ReminderResetBlock: String, CaseIterable, Sendable {
 public enum TemporaryBreakPolicy {
     public static let allowedMinutes = [1, 5, 10]
 
+    /// A planning pause has its own allowance. Yield to an outstanding
+    /// periodic break, not to a window the user has already handled.
+    public static func planningPauseEnd(
+        startedAt: Date, clock: ClockSnapshot,
+        hasPendingScreenBreak: Bool, handledCycleStart: Date?
+    ) -> Date? {
+        guard !hasPendingScreenBreak,
+              clock.phase != .screenBreak || handledCycleStart == clock.cycleStart else { return nil }
+        return end(startedAt: startedAt, minutes: 1,
+                   nextScreenBreakAt: clock.phase == .focus ? clock.phaseEnd : nil)
+    }
+
     public static func end(
         startedAt: Date,
         minutes: Int,

@@ -1171,6 +1171,16 @@ final class AppModel: ObservableObject {
         overlayController.focusPlanningPrompt()
     }
 
+    func renameUnplannedWork(_ entry: UnplannedWorkIntention, to name: String) async throws {
+        guard let worker else { throw RefocusStoreError.open("local storage is not ready") }
+        let renamed = try await worker.renameUnplannedWork(cycleStart: entry.cycleStart, to: name)
+        guard let status = unplannedWorkStatus,
+              let index = status.intentions.firstIndex(where: { $0.id == renamed.id }) else { return }
+        var intentions = status.intentions
+        intentions[index] = renamed
+        unplannedWorkStatus = UnplannedWorkStatus(used: status.used, activeUntil: status.activeUntil, intentions: intentions)
+    }
+
     func startUnplannedWork(intention: String) {
         guard let worker, overlayController.mode == .planningGate,
               isPlanningGateRequired, !isStartingUnplannedWork else { return }
@@ -1267,17 +1277,24 @@ final class AppModel: ObservableObject {
     func takeOverlayBreak(minutes: Int) {
         let startedAt = Date()
         let current = clock.snapshot(at: startedAt)
-        // A click just as a scheduled screen break starts should activate
-        // that break, not grant another minute past the boundary.
-        if overlayController.mode == .planningGate && current.phase == .screenBreak {
-            tick(at: startedAt)
+        switch overlayController.mode {
+        case .planningGate:
+            guard let end = TemporaryBreakPolicy.planningPauseEnd(
+                startedAt: startedAt, clock: current, hasPendingScreenBreak: screenBreakGate != nil,
+                handledCycleStart: lastScreenBreakCycleStart
+            ) else {
+                tick(at: startedAt)
+                return
+            }
+            overlayPauseUntil = end
+        case .rest:
+            overlayPauseUntil = TemporaryBreakPolicy.end(
+                startedAt: startedAt, minutes: minutes,
+                nextScreenBreakAt: current.phase == .focus ? current.phaseEnd : nil
+            )
+        case .screenBreak, nil:
             return
         }
-        overlayPauseUntil = TemporaryBreakPolicy.end(
-            startedAt: startedAt,
-            minutes: minutes,
-            nextScreenBreakAt: current.phase == .focus ? current.phaseEnd : nil
-        )
         overlayController.hide()
         isBreakVisible = false
     }

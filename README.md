@@ -48,7 +48,10 @@ three unplanned cycles per six-hour Dhaka block. Each use asks what you will
 work on and logs the answer under that cycle's start time in Today. It unlocks
 only the current wall-clock cycle and keeps the five-minute break. Allowances
 reset at 06:00, 12:00 and 18:00 during planning hours and survive app restarts.
-The intention is not a scheduled task or saved plan.
+Use **Rename** on the entry in Today to edit its text without changing the
+cycle or its allowance. The intention is not a scheduled task or saved plan.
+The separate one-minute planning pause stays available after all three
+unplanned cycles are used, and yields to any due periodic screen break.
 Existing user tasks and historical snapshots are preserved when legacy defaults
 are retired.
 

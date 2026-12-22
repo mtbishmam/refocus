@@ -1078,6 +1078,10 @@ actor VaultWorker {
         try store.recordUnplannedWork(intention: intention, at: date)
     }
 
+    func renameUnplannedWork(cycleStart: Date, to name: String) throws -> UnplannedWorkIntention {
+        try store.renameUnplannedWork(cycleStart: cycleStart, to: name)
+    }
+
     func loadReminders() throws -> [ReminderDefinition] {
         try store.reminders()
     }

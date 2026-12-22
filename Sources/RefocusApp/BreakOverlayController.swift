@@ -164,7 +164,11 @@ final class BreakOverlayController {
                         .preferredColorScheme(.dark)
                 )
             }
-            panel.contentView = NSHostingView(rootView: content)
+            if mode == .planningGate {
+                panel.contentView = PlanningGateHostingView(rootView: content)
+            } else {
+                panel.contentView = NSHostingView(rootView: content)
+            }
             panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
             return panel
@@ -217,4 +221,8 @@ final class BreakOverlayController {
 private final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+}
+
+private final class PlanningGateHostingView: NSHostingView<AnyView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

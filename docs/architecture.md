@@ -95,7 +95,9 @@ each of at most three unplanned cycles per six-hour block within planning
 hours. Local SQLite records the intention and spends the allowance atomically;
 the answer appears under the corresponding time block in Today but does not
 create a task or plan snapshot. A restart does not restore spent allowance.
-The regular screen breaks, Rest, and separate one-minute pause are unchanged.
+Today can rename an intention without changing its cycle or allowance. The
+separate one-minute pause is available even at zero work allowance and
+yields to due or pending periodic breaks, not to a window already handled.
 The task-store
 migration retires system-tagged defaults from the current Dhaka date onward,
 including defaults pulled from older clients. It leaves prior dates and
