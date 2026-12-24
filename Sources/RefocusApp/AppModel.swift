@@ -1171,6 +1171,10 @@ final class AppModel: ObservableObject {
         overlayController.focusPlanningPrompt()
     }
 
+    func focusPendingScreenBreakAnswer() -> Bool {
+        overlayController.focusBreakPrompt()
+    }
+
     func renameUnplannedWork(_ entry: UnplannedWorkIntention, to name: String) async throws {
         guard let worker else { throw RefocusStoreError.open("local storage is not ready") }
         let renamed = try await worker.renameUnplannedWork(cycleStart: entry.cycleStart, to: name)

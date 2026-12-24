@@ -3493,9 +3493,15 @@ struct SettingsView: View {
     }
 }
 
+@MainActor
+final class ScreenBreakDraft: ObservableObject {
+    @Published var text = ""
+}
+
 struct BreakOverlayView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var intentionDraft = ""
+    @ObservedObject var draft: ScreenBreakDraft
+    var focusAnswer: () -> Void
 
     var body: some View {
         ZStack {
@@ -3517,16 +3523,19 @@ struct BreakOverlayView: View {
                         Text("What is the one thing today?")
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                             .multilineTextAlignment(.center)
-                        ScreenBreakAnswerField(text: $intentionDraft, submit: model.submitScreenBreakIntention)
+                        ScreenBreakAnswerField(text: $draft.text, submit: model.submitScreenBreakIntention)
                             .frame(height: 26)
                             .padding(16)
                             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.16)))
                             .frame(maxWidth: 640)
-                        Button("Continue") { model.submitScreenBreakIntention(intentionDraft) }
+                        Button("Continue") { model.submitScreenBreakIntention(draft.text) }
                             .buttonStyle(.borderedProminent)
                             .tint(.orange)
-                            .disabled(intentionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button("Focus answer field", action: focusAnswer)
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
@@ -3540,86 +3549,6 @@ struct BreakOverlayView: View {
             .padding(.top, 36)
         }
         .foregroundStyle(.white)
-    }
-}
-
-private struct ScreenBreakAnswerField: NSViewRepresentable {
-    @Binding var text: String
-    var placeholder = "Name the one thing you want to make progress on"
-    var accessibilityLabel = "What is the one thing today?"
-    var submit: (String) -> Void
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = AnswerTextField(string: text)
-        field.placeholderString = placeholder
-        field.setAccessibilityLabel(accessibilityLabel)
-        field.font = .systemFont(ofSize: 18)
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.usesSingleLineMode = true
-        field.cell?.isScrollable = true
-        (field.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-        field.delegate = context.coordinator
-        field.target = context.coordinator
-        field.action = #selector(Coordinator.submitAnswer(_:))
-        return field
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.parent = self
-        if field.currentEditor() == nil, field.stringValue != text { field.stringValue = text }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: ScreenBreakAnswerField
-
-        init(parent: ScreenBreakAnswerField) { self.parent = parent }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
-            parent.text = field.stringValue
-        }
-
-        @objc func submitAnswer(_ field: NSTextField) {
-            parent.submit(field.stringValue)
-        }
-    }
-
-    private final class AnswerTextField: NSTextField {
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override var needsPanelToBecomeKey: Bool { true }
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
-            super.viewWillMove(toWindow: newWindow)
-            if let newWindow {
-                NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
-                                                       name: NSWindow.didBecomeKeyNotification, object: newWindow)
-            }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.initialFirstResponder = self
-            focusAnswer()
-        }
-
-        @objc private func windowBecameKey(_ notification: Notification) {
-            focusAnswer()
-        }
-
-        private func focusAnswer() {
-            // SwiftUI attaches the field before the panel is ordered onscreen.
-            // Wait for attachment to complete before installing its editor.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window, window.isKeyWindow else { return }
-                if let editor = self.currentEditor(), window.firstResponder === editor { return }
-                window.makeFirstResponder(self)
-            }
-        }
     }
 }
 

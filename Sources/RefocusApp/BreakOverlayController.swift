@@ -15,6 +15,7 @@ final class BreakOverlayController {
     private var screenObserver: NSObjectProtocol?
     private var spaceObserver: NSObjectProtocol?
     private var applicationObserver: NSObjectProtocol?
+    private var breakDraft = ScreenBreakDraft()
     private(set) var mode: ReFocusOverlayMode?
 
     init() {
@@ -25,8 +26,9 @@ final class BreakOverlayController {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.panels.isEmpty, let model = self.model, let mode = self.mode else { return }
+                let restoreBreakFocus = NSApp.isActive && NSApp.keyWindow is ScreenBreakPanel
                 self.buildPanels(model: model, mode: mode)
-                self.focusBreakPrompt()
+                if restoreBreakFocus { self.focusBreakPrompt(automatic: true) }
             }
         }
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -76,6 +78,15 @@ final class BreakOverlayController {
         show(model: model, mode: .screenBreak)
     }
 
+    @discardableResult
+    func focusBreakPrompt(automatic: Bool = false) -> Bool {
+        guard mode == .screenBreak, let gate = model?.screenBreakGate, gate.dismissAt == nil,
+              let panel = (panels.first { $0.frame.contains(NSEvent.mouseLocation) } ?? panels.first)
+                as? ScreenBreakPanel else { return false }
+        panel.requestKeyboard(automatic: automatic)
+        return true
+    }
+
     func showRest(model: AppModel) {
         show(model: model, mode: .rest)
     }
@@ -86,6 +97,7 @@ final class BreakOverlayController {
             return
         }
         if panels.isEmpty { savedPresentationOptions = NSApp.presentationOptions }
+        if mode == .screenBreak { breakDraft = ScreenBreakDraft() }
         self.model = model
         self.mode = mode
         // Keep normal app switching and Force Quit available as recovery
@@ -94,13 +106,13 @@ final class BreakOverlayController {
         NSApp.presentationOptions = [.hideDock, .hideMenuBar]
         buildPanels(model: model, mode: mode)
         bringPanelsToFront()
-        focusBreakPrompt()
+        focusBreakPrompt(automatic: true)
     }
 
     func hide() {
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
-        NSApp.presentationOptions = savedPresentationOptions
+        if mode != nil { NSApp.presentationOptions = savedPresentationOptions }
         model = nil
         mode = nil
     }
@@ -116,17 +128,19 @@ final class BreakOverlayController {
             let styleMask: NSWindow.StyleMask = activating
                 ? [.borderless]
                 : [.borderless, .nonactivatingPanel]
-            let panel = KeyablePanel(
-                contentRect: screen.frame,
-                // The first screen-break question must accept keyboard input.
-                // Unlike planning/rest blockers, its panel is activatable so
-                // clicking anywhere selects ReFocus and makes this key window.
-                // All-Spaces/full-screen-auxiliary behavior retains coverage.
-                styleMask: styleMask,
-                backing: .buffered,
-                defer: false,
-                screen: screen
-            )
+            let panel: NSPanel
+            if activating {
+                let breakPanel = ScreenBreakPanel(contentRect: screen.frame, styleMask: styleMask,
+                                                  backing: .buffered, defer: false, screen: screen)
+                breakPanel.needsAnswer = { [weak model] in
+                    guard let gate = model?.screenBreakGate else { return false }
+                    return gate.dismissAt == nil
+                }
+                panel = breakPanel
+            } else {
+                panel = KeyablePanel(contentRect: screen.frame, styleMask: styleMask,
+                                     backing: .buffered, defer: false, screen: screen)
+            }
             // Full-screen apps occupy their own Space. A level above the
             // standard screen-saver tier plus all-Spaces/full-screen-auxiliary
             // behavior keeps the blocker above those windows as Spaces change.
@@ -138,7 +152,7 @@ final class BreakOverlayController {
             panel.hidesOnDeactivate = false
             panel.canHide = false
             panel.isMovable = false
-            panel.isFloatingPanel = true
+            panel.isFloatingPanel = !activating
             panel.becomesKeyOnlyIfNeeded = !activating
             panel.animationBehavior = .none
             panel.isReleasedWhenClosed = false
@@ -153,7 +167,9 @@ final class BreakOverlayController {
                 )
             case .screenBreak:
                 content = AnyView(
-                    BreakOverlayView()
+                    BreakOverlayView(draft: breakDraft, focusAnswer: { [weak panel] in
+                        (panel as? ScreenBreakPanel)?.requestKeyboard()
+                    })
                         .environmentObject(model)
                         .preferredColorScheme(.dark)
                 )
@@ -164,8 +180,8 @@ final class BreakOverlayController {
                         .preferredColorScheme(.dark)
                 )
             }
-            if mode == .planningGate {
-                panel.contentView = PlanningGateHostingView(rootView: content)
+            if mode == .planningGate || activating {
+                panel.contentView = OverlayHostingView(rootView: content)
             } else {
                 panel.contentView = NSHostingView(rootView: content)
             }
@@ -191,19 +207,6 @@ final class BreakOverlayController {
         NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
     }
 
-    private func focusBreakPrompt() {
-        guard mode == .screenBreak, let gate = model?.screenBreakGate, gate.dismissAt == nil else { return }
-        let pointer = NSEvent.mouseLocation
-        let panel = panels.first { $0.frame.contains(pointer) } ?? panels.first
-        panel?.makeKeyAndOrderFront(nil)
-        // Make the first answer field genuinely editable as soon as the break
-        // appears. The selected panel already belongs to the active Space via
-        // .canJoinAllSpaces/.fullScreenAuxiliary, so activating ReFocus keeps
-        // the overlay above full-screen apps instead of targeting its dashboard.
-        NSApp.activate(ignoringOtherApps: true)
-        panel?.makeKeyAndOrderFront(nil)
-    }
-
     private func reassertPanelsAcrossSpaces() {
         guard !panels.isEmpty else { return }
         bringPanelsToFront()
@@ -221,8 +224,4 @@ final class BreakOverlayController {
 private final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-}
-
-private final class PlanningGateHostingView: NSHostingView<AnyView> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

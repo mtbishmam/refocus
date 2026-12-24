@@ -87,6 +87,11 @@ the overlay remains until the user answers. A late answer reveals the panels
 for up to 30 seconds with an explicit End screen break button.
 Screen-saver-level panels join all Spaces, reassert
 themselves after active-Space changes, and remain above full-screen apps.
+The screen-break panel explicitly restores the native answer editor on click,
+with bounded activation retries. The draft survives display changes and is
+shared across the break's panels. Reopening ReFocus focuses the unanswered
+prompt, which also offers clickable focus recovery. Quitting remains available
+via Command-Q, with no quit button on the prompt.
 
 The independent No Plan Block requires one valid remaining scheduled work
 task saved for the active planning block, or an unplanned-work intention for

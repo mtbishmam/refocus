@@ -136,8 +136,12 @@ The four Asia/Dhaka windows are Morning 06:00–12:00, Afternoon 12:00–18:00, 
   until the user answers. After a late answer, the panels close within 30
   seconds, or immediately with End screen break. Screen-break panels must be
   activatable: clicking anywhere on one selects ReFocus, and the first-answer
-  field receives keyboard focus. Never disable app switching; Command-Q and
-  macOS Force Quit remain recovery paths while blockers are visible. The
+  field receives keyboard focus. Reopening ReFocus during an unanswered break
+  targets the visible prompt, not the dashboard. Retrying activation must be
+  bounded and must not steal focus from Quick Note or fight app switching.
+  Keep a clickable focus recovery action, but no quit button on the prompt.
+  Never disable app switching; Command-Q and macOS Force Quit remain recovery
+  paths while blockers are visible. The
   No Plan Block is separate from the periodic break. Historical records may still contain former default tasks.
 
 ## Browser time limits

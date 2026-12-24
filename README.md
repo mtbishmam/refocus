@@ -72,6 +72,8 @@ could improve or become faster; Diff, focus logs, and day analysis all use it.
 Each periodic break first requires an answer to “What is the one thing today?”;
 the AI and task panels and skip control appear only after a non-empty answer.
 The blocker stays visible if the five-minute interval ends before the answer.
+Click the overlay to restore keyboard focus, or use **Focus answer field**.
+Command-Q still quits ReFocus; there is no quit button on the prompt.
 After a late answer, the panels close after 30 seconds or when you select
 **End screen break**. Periodic breaks may be skipped three times per six-hour
 Dhaka block, and the overlay
@@ -147,6 +149,15 @@ swift build
 swift run RefocusCoreChecks
 scripts/package-app.sh
 open .build/release/ReFocus.app
+```
+
+To check screen-break keyboard recovery in a logged-in desktop session,
+compile and run the isolated native smoke test. It does not open ReFocus data:
+
+```sh
+smoke_dir=$(mktemp -d)
+swiftc Sources/RefocusApp/ScreenBreakPanel.swift Tests/NativeScreenBreakSmoke/main.swift -o "$smoke_dir/screen-break-smoke"
+"$smoke_dir/screen-break-smoke"
 ```
 
 The web client lives in `web/` and uses the bundled Sites/vinext toolchain:
